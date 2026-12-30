@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { HmvLogo } from "@/components/brand/HmvLogo";
 import { NavLink, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -168,6 +169,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               {drawerOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
+            <HmvLogo className="h-9 w-9 md:h-10 md:w-10" />
             <div className="min-w-0">
               <p className="truncate text-sm font-bold text-plum md:text-base">
                 HMV Hostel Hub · Hans Raj Mahila Maha Vidyalaya, Jalandhar
@@ -221,13 +223,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           />
           <nav className="relative flex h-full w-72 max-w-[82vw] flex-col bg-white p-4 shadow-xl">
             <div className="mb-3 flex items-center justify-between border-b border-warm-border pb-3">
-              <div>
+              <div className="flex items-center gap-2">
+                <HmvLogo className="h-9 w-9" />
+                <div>
                 <p className="text-sm font-bold text-plum">HMV Hostel Hub</p>
                 {user.hostel_name && (
                   <Badge variant="plum" className="mt-1">
                     {user.hostel_name} Hostel
                   </Badge>
                 )}
+                </div>
               </div>
               <button
                 type="button"

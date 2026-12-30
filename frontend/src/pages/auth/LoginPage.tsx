@@ -3,7 +3,8 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Eye, EyeOff, ShieldCheck } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
+import { HmvLogo } from "@/components/brand/HmvLogo";
 import { en } from "@/i18n/en";
 import { defaultRouteFor, useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
@@ -67,9 +68,7 @@ export function LoginPage() {
     <div className="flex min-h-screen flex-col justify-between bg-warm-bg px-4 py-8">
       <div className="mx-auto w-full max-w-md">
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-plum text-white shadow-sm">
-            <ShieldCheck className="h-6 w-6" aria-hidden="true" />
-          </div>
+          <HmvLogo className="mx-auto mb-3 h-20 w-20" />
           <h1 className="text-2xl font-extrabold text-plum">{en.app.title}</h1>
           <p className="mt-1 text-sm text-warm-muted">{en.app.subtitle}</p>
         </div>

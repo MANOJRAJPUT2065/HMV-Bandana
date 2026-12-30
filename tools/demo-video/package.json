@@ -1,0 +1,13 @@
+{
+  "name": "hmv-demo-video",
+  "private": true,
+  "type": "module",
+  "description": "Page smoke test and walkthrough video recorder for HMV Hostel Hub (uses the installed Edge/Chrome).",
+  "scripts": {
+    "smoke": "node smoke.mjs",
+    "video": "node record.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.49.0"
+  }
+}
