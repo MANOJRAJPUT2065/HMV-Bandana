@@ -1,0 +1,35 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: hmv
+      POSTGRES_PASSWORD: hmv
+      POSTGRES_DB: hmv
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hmv -d hmv"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://hmv:hmv@postgres:5432/hmv
+      JWT_SECRET: ${JWT_SECRET:-docker-demo-jwt-secret-change-me-0123456789}
+      QR_SECRET: ${QR_SECRET:-docker-demo-qr-secret-change-me-0123456789}
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:5173}
+      UPLOAD_DIR: /app/uploads
+      SCHEDULER_ENABLED: "true"
+    ports:
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      - uploads:/app/uploads
+
+volumes:
+  pgdata:
+  uploads:
