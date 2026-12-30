@@ -23,6 +23,8 @@ Nothing in Part C was renamed or removed. These are additions in the same style.
 
 ## New endpoints
 - Auth/users: `GET/POST /users`, `PATCH /users/{id}`, `POST /users/{id}/reset-password` (chief warden).
+- `GET /staff?facility=MAINTENANCE` → list of `UserBrief` (warden, chief warden) to assign complaints.
+- `GET /students/lookup?roll_no=` → `UserBrief` (LIBRARY staff, warden of that hostel, chief) for the issue desk.
 - Rooms: `GET /allocations` (history), `POST /allocations/{id}/transfer {bed_id}`, `GET /room-change-requests`.
   `PATCH /room-change-requests/{id}` body: `{decision, note, bed_id}` (`bed_id` needed to approve).
 - Outpass: `GET /outpasses/{id}`. `GET /outpasses` also accepts `hostel_id`, `student_id`.

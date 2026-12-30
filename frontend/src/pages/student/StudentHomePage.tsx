@@ -15,7 +15,9 @@ import {
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type { ListResponse, MessMenu, Notice, Outpass } from "@/lib/types";
-import { formatDateTime, formatEnum, weekStartIst } from "@/lib/utils";
+import { formatInTimeZone } from "date-fns-tz";
+import { formatEnum, todayIst, weekStartIst } from "@/lib/utils";
+import { formatIstDateTime, IST_TZ } from "@/lib/time";
 import { LoadingState, PageHeader } from "@/components/StateViews";
 import { Badge, statusVariant } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -57,13 +59,12 @@ export function StudentHomePage() {
   const activeOutpass = outpassQuery.data?.items.find((o) =>
     ["PENDING", "APPROVED", "OUT", "LATE"].includes(o.status),
   );
-  const todayName = new Intl.DateTimeFormat("en-US", {
-    weekday: "long",
-    timeZone: "Asia/Kolkata",
-  }).format(new Date());
-  const todayMenu = messQuery.data?.days?.find(
-    (d) => d.day.toLowerCase().startsWith(todayName.slice(0, 3).toLowerCase()),
-  ) || messQuery.data?.days?.[0];
+  // day_of_week: 0 = Monday (ISO weekday "i" is 1 = Monday).
+  const todayDow = Number(formatInTimeZone(new Date(), IST_TZ, "i")) - 1;
+  const today = todayIst();
+  const todayMenu =
+    messQuery.data?.days.find((d) => d.date === today) ||
+    messQuery.data?.days.find((d) => d.day_of_week === todayDow);
 
   return (
     <div>
@@ -115,8 +116,8 @@ export function StudentHomePage() {
                 </div>
                 <p className="font-bold">{activeOutpass.destination}</p>
                 <p className="text-xs text-warm-muted">
-                  {formatDateTime(activeOutpass.start_time)} →{" "}
-                  {formatDateTime(activeOutpass.end_time)}
+                  {formatIstDateTime(activeOutpass.start_at)} →{" "}
+                  {formatIstDateTime(activeOutpass.end_at)}
                 </p>
                 <Link
                   to="/student/outpass"
@@ -182,7 +183,7 @@ export function StudentHomePage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-sm font-bold">{n.title}</p>
                     {n.pinned && <Badge variant="plum">Pinned</Badge>}
-                    {n.hostel_name && <Badge variant="muted">{n.hostel_name}</Badge>}
+                    {n.hostel_id != null && <Badge variant="muted">Your Hostel</Badge>}
                   </div>
                   <p className="mt-1 text-xs text-warm-muted line-clamp-2">{n.body}</p>
                 </div>

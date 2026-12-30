@@ -15,7 +15,7 @@ import { Input, Select } from "@/components/ui/form-controls";
 export function OutpassApprovalsPage() {
   const [status, setStatus] = useState("PENDING");
   const [page, setPage] = useState(1);
-  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [notes, setNotes] = useState<Record<number, string>>({});
   const qc = useQueryClient();
 
   const query = useQuery({
@@ -29,8 +29,8 @@ export function OutpassApprovalsPage() {
   });
 
   const decide = useMutation({
-    mutationFn: (p: { id: string; decision: "APPROVE" | "REJECT"; note: string }) =>
-      api.patch(`/outpasses/${p.id}/decision`, { decision: p.decision, note: p.note }),
+    mutationFn: (p: { id: number; decision: "APPROVE" | "REJECT"; note: string }) =>
+      api.patch(`/outpasses/${p.id}/decision`, { decision: p.decision, note: p.note.trim() || null }),
     onSuccess: () => {
       toast.success("Outpass decision saved.");
       void qc.invalidateQueries({ queryKey: ["outpasses"] });
@@ -38,7 +38,7 @@ export function OutpassApprovalsPage() {
   });
 
   const confirmGuardian = useMutation({
-    mutationFn: (id: string) => api.post(`/outpasses/${id}/guardian-confirm`),
+    mutationFn: (id: number) => api.post(`/outpasses/${id}/guardian-confirm`),
     onSuccess: () => {
       toast.success("Guardian confirmed (SMS notification logged).");
       void qc.invalidateQueries({ queryKey: ["outpasses"] });
@@ -81,19 +81,22 @@ export function OutpassApprovalsPage() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1 text-sm">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-bold">{op.student_name || op.roll_no}</span>
+                    <span className="font-bold">{op.student.full_name}
+                      {op.student.roll_no && (
+                        <span className="ml-1 font-normal text-warm-muted">({op.student.roll_no})</span>
+                      )}</span>
                     <Badge variant={statusVariant(op.status)}>{formatEnum(op.status)}</Badge>
                     <Badge variant="plum">{op.type}</Badge>
-                    {op.hostel_name && <Badge variant="muted">{op.hostel_name}</Badge>}
+                    {op.student.hostel_name && <Badge variant="muted">{op.student.hostel_name}</Badge>}
                     {op.guardian_confirmed && <Badge variant="teal">Guardian Confirmed</Badge>}
                   </div>
                   <p className="font-medium">{op.destination}</p>
                   <p className="text-xs text-warm-muted">
-                    {formatDateTime(op.start_time)} → {formatDateTime(op.end_time)} · {op.reason}
+                    {formatDateTime(op.start_at)} → {formatDateTime(op.end_at)} · {op.reason}
                   </p>
                   {op.eta && (
                     <p className="text-xs font-semibold text-teal-hover">
-                      Safe-return ETA: {op.eta}
+                      Safe-return ETA: {formatDateTime(op.eta)}
                     </p>
                   )}
                 </div>
@@ -121,6 +124,12 @@ export function OutpassApprovalsPage() {
                       size="sm"
                       variant="teal"
                       loading={decide.isPending}
+                      disabled={op.type === "HOME" && !op.guardian_confirmed}
+                      title={
+                        op.type === "HOME" && !op.guardian_confirmed
+                          ? "Confirm with the guardian first"
+                          : undefined
+                      }
                       onClick={() =>
                         decide.mutate({ id: op.id, decision: "APPROVE", note: notes[op.id] || "" })
                       }

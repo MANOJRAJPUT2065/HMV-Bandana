@@ -6,24 +6,29 @@ export const handlers = [
   http.get(`${BASE}/healthz`, () => HttpResponse.json({ status: "ok" })),
   http.get(`${BASE}/hostels`, () =>
     HttpResponse.json([
-      { id: "h-kirti", name: "Kirti", curfew_time: "20:00", total_beds: 72, occupied_beds: 54 },
-      { id: "h-pragati", name: "Pragati", curfew_time: "20:00", total_beds: 72, occupied_beds: 48 },
-      { id: "h-ojasvi", name: "Ojasvi", curfew_time: "20:00", total_beds: 72, occupied_beds: 42 },
+      { id: 1, name: "Kirti", curfew_time: "20:00", floors: 3, total_beds: 75, occupied_beds: 54 },
+      { id: 2, name: "Pragati", curfew_time: "20:00", floors: 3, total_beds: 75, occupied_beds: 48 },
+      { id: 3, name: "Ojasvi", curfew_time: "20:00", floors: 3, total_beds: 75, occupied_beds: 42 },
     ]),
   ),
   http.get(`${BASE}/settings`, () =>
     HttpResponse.json({
-      curfew_time: "20:00",
-      visitor_start_time: "10:00",
-      visitor_end_time: "18:00",
-      gym_slot_capacity: 15,
+      visiting_hours: { start: "10:00", end: "18:00" },
+      gym: { capacity: 15, trainer_name: "Ms. Kavya Sharma" },
+      doctor_hours: { start: "10:00", end: "13:00", slot_minutes: 20 },
+      counselling_hours: { start: "11:00", end: "16:00", slot_minutes: 60 },
+      hostels: [
+        { hostel_id: 1, name: "Kirti", curfew_time: "20:00" },
+        { hostel_id: 2, name: "Pragati", curfew_time: "20:00" },
+        { hostel_id: 3, name: "Ojasvi", curfew_time: "20:00" },
+      ],
     }),
   ),
   http.get(`${BASE}/emergency-contacts`, () =>
     HttpResponse.json([
-      { id: "c-112", label: "National Emergency", phone: "112" },
-      { id: "c-181", label: "Women Helpline", phone: "181" },
-      { id: "c-cw", label: "Chief Warden", phone: "9876500001" },
+      { id: 1, name: "National Emergency", label: "Emergency", phone: "112", hostel_id: null, sort_order: 1 },
+      { id: 2, name: "Women Helpline", label: "Helpline", phone: "181", hostel_id: null, sort_order: 2 },
+      { id: 3, name: "Chief Warden", label: "Chief Warden", phone: "+91 98140 90001", hostel_id: null, sort_order: 3 },
     ]),
   ),
   http.get(`${BASE}/notices`, () =>

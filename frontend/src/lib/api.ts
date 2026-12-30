@@ -242,6 +242,30 @@ export async function apiRequest<T>(
   return JSON.parse(text) as T;
 }
 
+/**
+ * Fetch an authenticated file (e.g. a complaint photo) as a Blob.
+ * Accepts a path relative to the API base ("/complaints/5/photo") or the full
+ * server path the backend returns ("/api/v1/complaints/5/photo"). Refreshes the token once on 401.
+ */
+export async function fetchBlob(path: string): Promise<Blob> {
+  const basePath = new URL(BASE_URL).pathname.replace(/\/$/, "");
+  const rel = basePath && path.startsWith(basePath) ? path.slice(basePath.length) : path;
+  const get = (token: string | null) =>
+    fetch(buildUrl(rel), { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  let res = await get(getAccessToken());
+  if (res.status === 401) {
+    const fresh = await refreshAccessToken();
+    if (!fresh) {
+      clearTokens();
+      onForceLogout?.();
+      throw new ApiError(401, "SESSION_EXPIRED", "Please sign in again.");
+    }
+    res = await get(fresh);
+  }
+  if (!res.ok) throw await parseError(res);
+  return res.blob();
+}
+
 export const api = {
   get: <T>(
     path: string,
@@ -255,6 +279,7 @@ export const api = {
   patch: <T>(path: string, body?: unknown) =>
     apiRequest<T>(path, { method: "PATCH", body }),
   delete: <T>(path: string) => apiRequest<T>(path, { method: "DELETE" }),
+  blob: (path: string) => fetchBlob(path),
   upload: <T>(path: string, formData: FormData) =>
     apiRequest<T>(path, { method: "POST", body: formData, isFormData: true }),
 };

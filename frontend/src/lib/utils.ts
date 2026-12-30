@@ -46,17 +46,19 @@ export function todayIst(): string {
   return parts;
 }
 
+/** Monday of the current week, as YYYY-MM-DD, using the date in India (not the device timezone). */
 export function weekStartIst(): string {
-  const d = new Date();
-  const day = d.getDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  d.setDate(d.getDate() + diff);
-  return new Intl.DateTimeFormat("en-CA", {
+  const todayIst = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).format(d);
+  }).format(new Date());
+  const [y, m, d] = todayIst.split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  const day = date.getUTCDay();
+  date.setUTCDate(date.getUTCDate() + (day === 0 ? -6 : 1 - day));
+  return date.toISOString().slice(0, 10);
 }
 
 export function formatEnum(val?: string | null): string {

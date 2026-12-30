@@ -11,8 +11,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { FieldError, Label, Select, Textarea } from "@/components/ui/form-controls";
 
 const schema = z.object({
-  category: z.string().min(2),
-  description: z.string().trim().min(10, "Please share enough detail (at least 10 characters)"),
+  category: z.enum(["HARASSMENT", "RAGGING", "SAFETY", "OTHER"]),
+  description: z
+    .string()
+    .trim()
+    .min(10, "Please share enough detail (at least 10 characters)")
+    .max(5000, "Please keep it under 5000 characters"),
   anonymous: z.boolean(),
 });
 
@@ -30,7 +34,12 @@ export function ReportsPage() {
   });
 
   const submit = useMutation({
-    mutationFn: (v: FormValues) => api.post("/reports", v),
+    mutationFn: (v: FormValues) =>
+      api.post("/reports", {
+        category: v.category,
+        description: v.description,
+        anonymous: v.anonymous,
+      }),
     onSuccess: () => {
       toast.success("Confidential report sent directly to the Chief Warden.");
       reset({ category: "HARASSMENT", description: "", anonymous: true });
@@ -61,7 +70,6 @@ export function ReportsPage() {
               <Select id="r-cat" {...register("category")}>
                 <option value="HARASSMENT">Harassment</option>
                 <option value="RAGGING">Ragging</option>
-                <option value="BULLYING">Bullying / Intimidation</option>
                 <option value="SAFETY">Safety Concern</option>
                 <option value="OTHER">Other</option>
               </Select>

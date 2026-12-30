@@ -12,7 +12,7 @@ from app.core.errors import AppError, bad_request, conflict, forbidden, not_foun
 from app.core.security import hash_password, validate_password_strength
 from app.models import Guardian, Hostel, StudentProfile, User
 from app.models.enums import Facility, Role
-from app.schemas.common import Page
+from app.schemas.common import Page, UserBrief
 from app.schemas.students import (GuardianIn, RoomInfo, StudentCreate, StudentOut, StudentUpdate, UserAdminOut,
                                   UserCreate, UserUpdate)
 from app.services.audit import audit
@@ -117,6 +117,29 @@ def _get_student(db: Session, student_id: int) -> User:
     return s
 
 
+@router.get("/students/lookup", response_model=UserBrief)
+def lookup_student(roll_no: str = Query(min_length=2),
+                   user: User = Depends(require_roles(Role.STAFF, Role.WARDEN, Role.CHIEF_WARDEN)),
+                   db: Session = Depends(get_db)):
+    """Find a student by roll number (public fields only). For library issue desks and wardens."""
+    if user.role == Role.STAFF and user.facility != Facility.LIBRARY:
+        raise forbidden()
+    s = db.scalar(select(User).where(User.role == Role.STUDENT, func.lower(User.roll_no) == roll_no.strip().lower()))
+    if not s:
+        raise not_found("Student")
+    if user.role == Role.WARDEN:
+        ensure_hostel_access(user, s.hostel_id)
+    return s
+
+
+@router.get("/staff", response_model=list[UserBrief])
+def list_staff(facility: Facility, user: User = Depends(require_roles(Role.WARDEN, Role.CHIEF_WARDEN)),
+               db: Session = Depends(get_db)):
+    """Active staff of one facility (e.g. MAINTENANCE to assign complaints). Names only."""
+    return db.scalars(select(User).where(User.role == Role.STAFF, User.facility == facility,
+                                         User.is_active.is_(True)).order_by(User.full_name)).all()
+
+
 @router.get("/students/{student_id}", response_model=StudentOut)
 def get_student(student_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     s = _get_student(db, student_id)
@@ -145,12 +168,14 @@ def update_student(student_id: int, body: StudentUpdate, user: User = Depends(ge
             raise forbidden(f"Ask your warden to change: {', '.join(sorted(blocked))}.")
     p = s.profile or StudentProfile(user_id=s.id)
     s.profile = p
-    for key in ("course", "year", "phone", "blood_group", "home_address", "medical_notes"):
+    for key in ("course", "phone", "blood_group", "home_address", "medical_notes"):
         if key in data:
-            setattr(p, key, data[key])
-    if "full_name" in data:
+            setattr(p, key, data[key] or "")  # null clears the field (columns are NOT NULL)
+    if data.get("year") is not None:
+        p.year = data["year"]
+    if data.get("full_name"):
         s.full_name = data["full_name"]
-    if "is_active" in data:
+    if data.get("is_active") is not None:
         s.is_active = data["is_active"]
     if body.guardians is not None:
         # guardians added by the student wait for warden approval

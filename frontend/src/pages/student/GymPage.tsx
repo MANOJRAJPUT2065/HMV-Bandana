@@ -3,7 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dumbbell } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import type { GymSlot, ListResponse } from "@/lib/types";
+import { formatInTimeZone } from "date-fns-tz";
+import type { GymSlot } from "@/lib/types";
+import { IST_TZ } from "@/lib/time";
 import { todayIst } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState, ErrorState, LoadingState, PageHeader } from "@/components/StateViews";
@@ -12,21 +14,23 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/form-controls";
 
+/** "06:00" in India time. */
+function istTime(iso: string): string {
+  return formatInTimeZone(new Date(iso), IST_TZ, "HH:mm");
+}
+
 export function GymPage() {
   const [date, setDate] = useState(todayIst());
-  const [cancelBookingId, setCancelBookingId] = useState<string | null>(null);
+  const [cancelBookingId, setCancelBookingId] = useState<number | null>(null);
   const qc = useQueryClient();
 
   const slotsQuery = useQuery({
     queryKey: ["gym-slots", date],
-    queryFn: async () => {
-      const res = await api.get<GymSlot[] | ListResponse<GymSlot>>("/gym/slots", { date });
-      return Array.isArray(res) ? res : res.items || [];
-    },
+    queryFn: () => api.get<GymSlot[]>("/gym/slots", { date }),
   });
 
   const book = useMutation({
-    mutationFn: (slotId: string) => api.post("/gym/bookings", { slot_id: slotId }),
+    mutationFn: (slotId: number) => api.post("/gym/bookings", { slot_id: slotId }),
     onSuccess: () => {
       toast.success("Gym slot booked.");
       void qc.invalidateQueries({ queryKey: ["gym-slots"] });
@@ -34,7 +38,7 @@ export function GymPage() {
   });
 
   const cancel = useMutation({
-    mutationFn: (bookingId: string) => api.delete(`/gym/bookings/${bookingId}`),
+    mutationFn: (bookingId: number) => api.delete(`/gym/bookings/${bookingId}`),
     onSuccess: () => {
       toast.success("Gym booking cancelled.");
       setCancelBookingId(null);
@@ -74,17 +78,17 @@ export function GymPage() {
       {slotsQuery.data && slotsQuery.data.length > 0 && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {slotsQuery.data.map((slot) => {
-            const full = slot.booked_count >= slot.capacity;
+            const full = slot.available <= 0;
             return (
               <Card key={slot.id} className="flex flex-col justify-between p-4">
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 font-bold text-plum">
                       <Dumbbell className="h-4 w-4" />
-                      {slot.start_time} – {slot.end_time}
+                      {istTime(slot.start_at)} – {istTime(slot.end_at)}
                     </span>
                     <Badge variant={full ? "danger" : "teal"}>
-                      {slot.booked_count}/{slot.capacity}
+                      {slot.booked}/{slot.capacity}
                     </Badge>
                   </div>
                   <p className="mt-1 text-xs text-warm-muted">

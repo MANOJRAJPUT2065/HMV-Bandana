@@ -52,6 +52,22 @@ export type VisitStatus =
 export type GateDirection = "OUT" | "IN";
 export type AppointmentType = "DOCTOR" | "COUNSELLOR";
 
+export type Id = number;
+export type RequestStatus = "PENDING" | "APPROVED" | "REJECTED";
+export type GateResult = "ALLOWED" | "DENIED";
+export type Meal = "BREAKFAST" | "LUNCH" | "SNACKS" | "DINNER";
+export type DietType = "JAIN" | "NO_ONION_GARLIC" | "MEDICAL";
+export type ReportCategory = "HARASSMENT" | "RAGGING" | "SAFETY" | "OTHER";
+export type ReportStatus = "OPEN" | "IN_REVIEW" | "CLOSED";
+export type GymBookingStatus = "BOOKED" | "CANCELLED" | "ATTENDED" | "NO_SHOW";
+export type ReservationStatus = "WAITING" | "NOTIFIED" | "FULFILLED" | "CANCELLED";
+export type AppointmentStatus = "BOOKED" | "COMPLETED" | "CANCELLED";
+export type CareRequestKind = "FIRST_AID" | "CARE_KIT";
+export type CareRequestStatus = "PENDING" | "IN_PROGRESS" | "DELIVERED";
+export type FeeStatus = "PAID" | "PENDING";
+
+// Shapes below mirror backend/openapi.json (the source of truth). Times are ISO 8601 with +05:30.
+
 export interface ApiErrorBody {
   error: {
     code: string;
@@ -67,217 +83,279 @@ export interface ListResponse<T> {
   page_size: number;
 }
 
+/** Public view of a student used inside other records. */
+export interface UserBrief {
+  id: Id;
+  full_name: string;
+  roll_no: string | null;
+  hostel_id: Id | null;
+  hostel_name: HostelName | null;
+}
+
 export interface User {
-  id: string;
+  id: Id;
   email: string;
+  roll_no: string | null;
   full_name: string;
   role: Role;
-  facility?: Facility | null;
-  hostel_id?: string | null;
-  hostel_name?: HostelName | null;
-  roll_no?: string | null;
-  must_change_password?: boolean;
-  phone?: string | null;
-  room_number?: string | null;
+  hostel_id: Id | null;
+  hostel_name: HostelName | null;
+  facility: Facility | null;
+  is_active: boolean;
+  must_change_password: boolean;
+  created_at: string;
+}
+
+export interface AdminUser extends User {
+  temporary_password?: string | null;
 }
 
 export interface AuthResponse {
   access_token: string;
   refresh_token: string;
+  token_type: string;
+  expires_at: string;
   user: User;
 }
 
 export interface Guardian {
+  id: Id;
+  name: string;
+  relation: string;
+  phone: string;
+  approved: boolean;
+}
+
+export interface GuardianInput {
   name: string;
   relation: string;
   phone: string;
 }
 
+export interface RoomInfo {
+  allocation_id: Id;
+  bed_id: Id;
+  bed_label: string;
+  room_id: Id;
+  room_number: string;
+  floor: number;
+}
+
 export interface Student {
-  id: string;
-  user_id?: string;
-  full_name: string;
+  id: Id;
   email: string;
-  roll_no: string;
-  course: string;
-  year: number;
-  hostel_id: string;
-  hostel_name?: HostelName;
-  room_number?: string | null;
-  bed_label?: string | null;
-  phone?: string | null;
-  blood_group?: string | null;
-  home_address?: string | null;
-  medical_notes?: string | null;
-  guardians?: Guardian[];
+  roll_no: string | null;
+  full_name: string;
+  hostel_id: Id | null;
+  hostel_name: HostelName | null;
+  is_active: boolean;
+  course: string | null;
+  year: number | null;
+  blood_group: string | null;
+  /** private fields: null when the viewer may not see them */
+  phone: string | null;
+  home_address: string | null;
+  medical_notes: string | null;
+  room: RoomInfo | null;
+  guardians: Guardian[];
+  temporary_password?: string | null;
 }
 
 export interface Hostel {
-  id: string;
+  id: Id;
   name: HostelName;
   curfew_time: string;
-  total_beds?: number;
-  occupied_beds?: number;
+  floors: number;
+  total_beds: number;
+  occupied_beds: number;
 }
 
 export interface Bed {
-  id: string;
+  id: Id;
   label: string;
   occupied: boolean;
-  student_id?: string | null;
-  student_name?: string | null;
-  allocation_id?: string | null;
+  allocation_id: Id | null;
+  student: UserBrief | null;
 }
 
 export interface Room {
-  id: string;
-  hostel_id: string;
+  id: Id;
+  hostel_id: Id;
   floor: number;
-  room_number: string;
+  number: string;
   capacity: number;
+  occupied: number;
+  available: number;
   beds: Bed[];
 }
 
+export interface Allocation {
+  id: Id;
+  student: UserBrief;
+  bed_id: Id;
+  bed_label: string;
+  room_id: Id;
+  room_number: string;
+  floor: number;
+  hostel_id: Id;
+  active: boolean;
+  start_at: string;
+  end_at: string | null;
+  end_reason: string | null;
+}
+
 export interface RoomChangeRequest {
-  id: string;
-  student_id: string;
-  student_name?: string;
-  current_room?: string;
-  preferred_floor?: number | null;
+  id: Id;
+  student: UserBrief;
+  hostel_id: Id;
   reason: string;
-  status: "PENDING" | "APPROVED" | "REJECTED";
-  note?: string | null;
+  preferred_room: string | null;
+  status: RequestStatus;
+  decided_at: string | null;
+  decision_note: string | null;
+  new_bed_id: Id | null;
   created_at: string;
 }
 
 export interface Outpass {
-  id: string;
-  student_id: string;
-  student_name?: string;
-  roll_no?: string;
-  hostel_name?: HostelName;
-  room_number?: string;
+  id: Id;
+  student: UserBrief;
+  hostel_id: Id;
   type: OutpassType;
+  status: OutpassStatus;
+  start_at: string;
+  end_at: string;
   destination: string;
   reason: string;
-  start_time: string;
-  end_time: string;
-  status: OutpassStatus;
   guardian_confirmed: boolean;
-  decision_note?: string | null;
-  eta?: string | null;
-  on_my_way_at?: string | null;
+  guardian_confirmed_at: string | null;
+  decided_by: Id | null;
+  decided_at: string | null;
+  decision_note: string | null;
+  out_at: string | null;
+  in_at: string | null;
+  eta: string | null;
+  on_my_way_at: string | null;
+  late_at: string | null;
   created_at: string;
 }
 
 export interface OutpassQr {
   token: string;
   expires_at: string;
-  ttl_seconds?: number;
 }
 
 export interface GateScanResult {
-  result: "ALLOWED" | "DENIED";
-  reason?: string | null;
-  student?: {
-    id: string;
-    full_name: string;
-    roll_no: string;
-    hostel_name?: HostelName;
-    room_number?: string | null;
-  } | null;
+  result: GateResult;
+  reason: string;
+  student: UserBrief | null;
+  outpass_id: Id | null;
 }
 
 export interface GateLog {
-  id: string;
-  outpass_id?: string | null;
-  student_name: string;
-  roll_no: string;
+  id: Id;
+  hostel_id: Id;
+  guard_id: Id;
+  kind: "OUTPASS" | "VISIT";
   direction: GateDirection;
-  result: "ALLOWED" | "DENIED";
-  reason?: string | null;
-  scanned_at: string;
-  guard_name?: string;
+  result: GateResult;
+  reason: string;
+  outpass_id: Id | null;
+  visit_id: Id | null;
+  student: UserBrief | null;
+  created_at: string;
 }
 
-export interface AttendanceEntry {
-  student_id: string;
-  student_name?: string;
-  roll_no?: string;
-  room_number?: string;
-  floor?: number;
-  status: AttendanceStatus;
-  auto_marked?: boolean;
+/** Row of GET /attendance */
+export interface AttendanceRow {
+  student: UserBrief;
+  floor: number | null;
+  room_number: string | null;
+  status: AttendanceStatus | null;
+  marked: boolean;
+  has_active_outpass: boolean;
+}
+
+export interface AttendanceSaveResult {
+  date: string;
+  saved: number;
+  on_leave: number;
+  absent_alerts: number;
+  rows: AttendanceRow[];
 }
 
 export interface Visit {
-  id: string;
-  student_id: string;
-  student_name?: string;
-  hostel_name?: HostelName;
-  guardian_name: string;
-  relation: string;
-  visit_date: string;
-  expected_time?: string;
-  purpose?: string | null;
+  id: Id;
+  student: UserBrief;
+  hostel_id: Id;
+  guardian: { id: Id; name: string; relation: string };
+  scheduled_at: string;
+  purpose: string;
+  location: string;
   status: VisitStatus;
-  visit_code?: string | null;
-  refusal_reason?: string | null;
-  checked_in_at?: string | null;
-  checked_out_at?: string | null;
+  /** only the student sees the code */
+  visit_code: string | null;
+  decided_at: string | null;
+  note: string | null;
+  checked_in_at: string | null;
+  checked_out_at: string | null;
   created_at: string;
 }
 
 export interface SosAlert {
-  id: string;
-  student_id: string;
-  student_name?: string;
-  roll_no?: string;
-  hostel_id: string;
-  hostel_name?: HostelName;
-  room_number?: string | null;
-  note?: string | null;
+  id: Id;
+  student: UserBrief;
+  hostel_id: Id;
+  room_label: string | null;
+  note: string;
   status: SosStatus;
-  escalated?: boolean;
-  acknowledged_by?: string | null;
-  acknowledged_at?: string | null;
-  resolved_by?: string | null;
-  resolved_at?: string | null;
-  resolution_note?: string | null;
+  acknowledged_by: Id | null;
+  acknowledged_at: string | null;
+  acknowledge_note: string | null;
+  resolved_by: Id | null;
+  resolved_at: string | null;
+  resolve_note: string | null;
+  escalated: boolean;
+  escalated_at: string | null;
   created_at: string;
 }
 
 export interface ConfidentialReport {
-  id: string;
-  category: string;
+  id: Id;
+  category: ReportCategory;
   description: string;
   anonymous: boolean;
-  reporter_name?: string | null;
-  hostel_name?: HostelName | null;
+  student: UserBrief | null;
+  hostel_id: Id | null;
+  status: ReportStatus;
+  chief_note: string | null;
   created_at: string;
 }
 
 export interface Complaint {
-  id: string;
-  student_id: string;
-  student_name?: string;
-  hostel_name?: HostelName;
-  room_number?: string | null;
+  id: Id;
+  student: UserBrief;
+  hostel_id: Id;
   category: ComplaintCategory;
   priority: ComplaintPriority;
-  status: ComplaintStatus;
   description: string;
-  photo_url?: string | null;
-  assigned_to?: string | null;
-  assigned_name?: string | null;
-  resolution_note?: string | null;
-  overdue?: boolean;
-  resolved_at?: string | null;
+  has_photo: boolean;
+  /** API path, e.g. /api/v1/complaints/5/photo — needs the Bearer token */
+  photo_url: string | null;
+  status: ComplaintStatus;
+  assigned_to: Id | null;
+  assignee: UserBrief | null;
+  note: string | null;
+  is_overdue: boolean;
+  resolved_at: string | null;
+  updated_at: string | null;
   created_at: string;
 }
 
 export interface MessMenuDay {
-  day: string;
+  /** 0 = Monday */
+  day_of_week: number;
+  date: string | null;
   breakfast: string;
   lunch: string;
   snacks: string;
@@ -285,196 +363,297 @@ export interface MessMenuDay {
 }
 
 export interface MessMenu {
-  hostel_id: string;
-  hostel_name?: HostelName;
+  hostel_id: Id;
   week_start: string;
+  is_template: boolean;
   days: MessMenuDay[];
 }
 
-export interface DietRequest {
-  id: string;
-  student_id: string;
-  student_name?: string;
-  diet_type: string;
-  details?: string | null;
-  status: "PENDING" | "APPROVED" | "REJECTED";
+export interface MessFeedback {
+  id: Id;
+  student_id: Id;
+  hostel_id: Id;
+  date: string;
+  meal: Meal;
+  rating: number;
+  comment: string;
   created_at: string;
 }
 
-export interface GymSlot {
-  id: string;
+export interface DietRequest {
+  id: Id;
+  student: UserBrief;
+  hostel_id: Id;
+  diet_type: DietType;
+  details: string;
+  status: RequestStatus;
+  decision_note: string | null;
+  created_at: string;
+}
+
+export interface MealCount {
+  meal: Meal;
+  residents: number;
+  off: number;
+  expected: number;
+  off_students: UserBrief[];
+}
+
+export interface MessHeadcount {
+  hostel_id: Id;
   date: string;
-  start_time: string;
-  end_time: string;
-  trainer_name: string;
+  meals: MealCount[];
+}
+
+export interface GymSlot {
+  id: Id;
+  date: string;
+  start_at: string;
+  end_at: string;
   capacity: number;
-  booked_count: number;
-  my_booking_id?: string | null;
-  my_attendance?: "BOOKED" | "PRESENT" | "NO_SHOW" | "CANCELLED" | null;
-  bookings?: {
-    id: string;
-    student_id: string;
-    student_name: string;
-    roll_no: string;
-    status: string;
-  }[];
+  booked: number;
+  available: number;
+  trainer_name: string;
+  my_booking_id: Id | null;
+}
+
+export interface GymBooking {
+  id: Id;
+  slot_id: Id;
+  student: UserBrief;
+  date: string;
+  status: GymBookingStatus;
+  start_at: string;
+  end_at: string;
+  created_at: string;
 }
 
 export interface CafeMenuItem {
-  id: string;
+  id: Id;
   name: string;
   category: string;
   price: number;
   is_veg: boolean;
   available: boolean;
-  description?: string | null;
+  description: string;
 }
 
 export interface CafeOrderItem {
-  item_id: string;
-  name?: string;
+  item_id: Id;
+  name: string;
   qty: number;
-  price?: number;
+  unit_price: number;
 }
 
 export interface CafeOrder {
-  id: string;
-  token_number: number | string;
-  student_id: string;
-  student_name?: string;
-  items: CafeOrderItem[];
-  total_amount: number;
+  id: Id;
+  student: UserBrief;
+  token_number: number;
+  order_date: string;
   status: CafeOrderStatus;
+  total: number;
+  items: CafeOrderItem[];
   created_at: string;
+  updated_at: string | null;
 }
 
 export interface LibraryBook {
-  id: string;
+  id: Id;
   title: string;
   author: string;
   isbn: string;
   subject: string;
   total_copies: number;
   available_copies: number;
+  waiting: number;
 }
 
 export interface LibraryIssue {
-  id: string;
-  book_id: string;
-  book_title?: string;
-  student_id: string;
-  student_name?: string;
-  roll_no?: string;
+  id: Id;
+  book: LibraryBook;
+  student: UserBrief;
   issued_at: string;
-  due_date: string;
-  returned_at?: string | null;
-  renewals_used: number;
-  fine_amount: number;
+  due_at: string;
+  returned_at: string | null;
+  renewals: number;
+  /** ₹, live for open issues, fixed on return */
+  fine: number;
+  overdue: boolean;
+  days_late: number;
+}
+
+export interface LibraryReservation {
+  id: Id;
+  book: LibraryBook;
+  student: UserBrief;
+  status: ReservationStatus;
+  position: number | null;
+  notified_at: string | null;
+  created_at: string;
+}
+
+export interface SeatSlot {
+  start_at: string;
+  end_at: string;
+  /** "06:00" … "22:00" — send this when booking */
+  slot_start: string;
+  booked: boolean;
+  mine: boolean;
 }
 
 export interface ReadingSeat {
-  id: string;
-  seat_number: string;
-  slot_label: string;
+  id: Id;
+  label: string;
+  slots: SeatSlot[];
+}
+
+export interface SeatBooking {
+  id: Id;
+  seat_id: Id;
+  seat_label: string;
+  student_id: Id;
   date: string;
-  booked: boolean;
-  booked_by_me?: boolean;
+  start_at: string;
+  end_at: string;
+  cancelled: boolean;
 }
 
 export interface MedicalAppointment {
-  id: string;
+  id: Id;
+  kind: "APPOINTMENT";
+  student: UserBrief;
   type: AppointmentType;
-  student_id: string;
-  student_name?: string;
-  room_number?: string | null;
   slot: string;
-  reason?: string | null;
-  status: "BOOKED" | "COMPLETED" | "CANCELLED";
+  /** null unless the viewer may read it */
+  reason: string | null;
+  status: AppointmentStatus;
+  staff_note: string | null;
   created_at: string;
 }
 
 export interface CareRequest {
-  id: string;
-  student_id: string;
-  student_name?: string;
-  hostel_name?: HostelName;
-  room_number?: string | null;
-  label?: string;
-  status: "PENDING" | "DELIVERED";
+  id: Id;
+  kind: CareRequestKind;
+  /** "Care kit" or "First aid" */
+  label: string;
+  student: UserBrief;
+  room_label: string | null;
+  note: string | null;
+  status: CareRequestStatus;
   created_at: string;
+  updated_at: string | null;
+}
+
+export interface MedicalRequests {
+  appointments: MedicalAppointment[];
+  care_requests: CareRequest[];
+  total_appointments: number;
+  total_care_requests: number;
+  page: number;
+  page_size: number;
+}
+
+export interface MedicalSlot {
+  slot: string;
+  available: boolean;
 }
 
 export interface Notice {
-  id: string;
+  id: Id;
   title: string;
   body: string;
-  hostel_id?: string | null;
-  hostel_name?: HostelName | null;
+  /** null = all hostels */
+  hostel_id: Id | null;
   pinned: boolean;
-  expires_at?: string | null;
-  author_name?: string;
+  expires_at: string | null;
+  created_by: Id;
+  author_name: string;
   created_at: string;
 }
 
 export interface FeeRecord {
-  id: string;
-  student_id: string;
-  student_name?: string;
-  roll_no?: string;
+  id: Id;
+  student: UserBrief;
+  hostel_id: Id;
   semester: string;
   amount: number;
   due_date: string;
-  status: "PAID" | "PENDING";
-  paid_at?: string | null;
+  status: FeeStatus;
+  overdue: boolean;
+  created_at: string;
 }
 
 export interface NotificationItem {
-  id: string;
+  id: Id;
+  type: string;
   title: string;
   body: string;
-  type?: string;
-  read: boolean;
+  entity: string | null;
+  entity_id: Id | null;
+  read_at: string | null;
   created_at: string;
 }
 
 export interface EmergencyContact {
-  id: string;
+  id: Id;
+  name: string;
   label: string;
-  name?: string | null;
   phone: string;
-  hostel_name?: HostelName | null;
-  priority?: number;
+  hostel_id: Id | null;
+  sort_order: number;
 }
 
-export interface HostelSetting {
-  hostel_id?: string;
-  hostel_name?: HostelName;
-  curfew_time: string;
-  visitor_start_time: string;
-  visitor_end_time: string;
-  gym_slot_capacity: number;
+export interface HoursRange {
+  start: string;
+  end: string;
+}
+
+export interface SlotHours extends HoursRange {
+  slot_minutes: number;
+}
+
+export interface Settings {
+  visiting_hours: HoursRange;
+  gym: { capacity: number; trainer_name: string };
+  doctor_hours: SlotHours;
+  counselling_hours: SlotHours;
+  hostels: { hostel_id: Id; name: HostelName; curfew_time: string }[];
+}
+
+export interface HostelOccupancy {
+  hostel_id: Id;
+  hostel_name: HostelName;
+  total_beds: number;
+  occupied_beds: number;
+  occupancy_rate: number;
+  students: number;
+  out_now: number;
+  late_today: number;
+  open_complaints: number;
+  open_sos: number;
 }
 
 export interface DashboardSummary {
-  occupancy_by_hostel: {
-    hostel_name: HostelName;
-    occupied: number;
-    capacity: number;
-  }[];
+  generated_at: string;
+  hostels: HostelOccupancy[];
   students_out_now: number;
   late_returns_today: number;
-  open_complaints_by_category: {
-    category: ComplaintCategory;
-    count: number;
-  }[];
+  pending_outpasses: number;
+  open_complaints_by_category: Record<ComplaintCategory, number>;
+  overdue_complaints: number;
   sos_last_30_days: number;
-  weekly_facility_use: {
-    name: string;
-    count: number;
-  }[];
+  sos_open: number;
+  sos_by_day: { date: string; count: number }[];
+  usage_this_week: {
+    gym_bookings: number;
+    gym_attended: number;
+    cafe_orders: number;
+    library_issues: number;
+    seat_bookings: number;
+  };
 }
 
 export interface WsAlertMessage {
-  type: "SOS_NEW" | "SOS_UPDATED" | "OUTPASS_LATE";
+  type: "CONNECTED" | "PONG" | "SOS_NEW" | "SOS_UPDATED" | "OUTPASS_LATE";
   data: Record<string, unknown>;
 }

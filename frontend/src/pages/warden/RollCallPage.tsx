@@ -3,46 +3,64 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import type { AttendanceEntry, AttendanceStatus, ListResponse } from "@/lib/types";
-import { todayIst } from "@/lib/utils";
+import type { AttendanceRow, AttendanceSaveResult, AttendanceStatus, Hostel } from "@/lib/types";
+import { todayIstDate } from "@/lib/time";
 import { EmptyState, ErrorState, LoadingState, PageHeader } from "@/components/StateViews";
 import { Badge, statusVariant } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/form-controls";
+import { Input, Select } from "@/components/ui/form-controls";
 
 export function RollCallPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
-  const [date, setDate] = useState(todayIst());
-  const [marks, setMarks] = useState<Record<string, AttendanceStatus>>({});
+  const [date, setDate] = useState(todayIstDate());
+  const [floor, setFloor] = useState("");
+  const [marks, setMarks] = useState<Record<number, AttendanceStatus>>({});
+
+  const hostelsQuery = useQuery({
+    queryKey: ["hostels"],
+    queryFn: () => api.get<Hostel[]>("/hostels"),
+  });
+  const floorCount = hostelsQuery.data?.find((h) => h.id === user?.hostel_id)?.floors ?? 3;
 
   const query = useQuery({
-    queryKey: ["attendance", user?.hostel_id, date],
-    queryFn: async () => {
-      const res = await api.get<AttendanceEntry[] | ListResponse<AttendanceEntry>>(
-        "/attendance",
-        { hostel_id: user?.hostel_id || undefined, date },
-      );
-      return Array.isArray(res) ? res : res.items || [];
-    },
+    queryKey: ["attendance", user?.hostel_id, date, floor],
+    queryFn: () =>
+      api.get<AttendanceRow[]>("/attendance", {
+        hostel_id: user?.hostel_id ?? undefined,
+        date,
+        floor: floor ? Number(floor) : undefined,
+      }),
   });
 
+  // Prefill with the saved / suggested status (null = not marked yet).
   useEffect(() => {
     if (!query.data) return;
-    const map: Record<string, AttendanceStatus> = {};
-    for (const row of query.data) map[row.student_id] = row.status;
+    const map: Record<number, AttendanceStatus> = {};
+    for (const row of query.data) {
+      if (row.has_active_outpass) map[row.student.id] = "ON_LEAVE";
+      else if (row.status) map[row.student.id] = row.status;
+    }
     setMarks(map);
   }, [query.data]);
 
+  const unmarked = (query.data || []).filter((r) => !marks[r.student.id]).length;
+
   const save = useMutation({
     mutationFn: () =>
-      api.post("/attendance", {
+      api.post<AttendanceSaveResult>("/attendance", {
         date,
-        entries: Object.entries(marks).map(([student_id, status]) => ({ student_id, status })),
+        entries: Object.entries(marks).map(([student_id, status]) => ({
+          student_id: Number(student_id),
+          status,
+        })),
       }),
-    onSuccess: () => {
-      toast.success("Night roll call saved.");
+    onSuccess: (res) => {
+      toast.success(
+        `Night roll call saved: ${res.saved} marked, ${res.on_leave} on leave` +
+          (res.absent_alerts ? `, ${res.absent_alerts} absence alert(s) sent.` : "."),
+      );
       void qc.invalidateQueries({ queryKey: ["attendance"] });
     },
   });
@@ -53,14 +71,28 @@ export function RollCallPage() {
         title="Night Roll Call"
         subtitle="Students on active outpass are auto-marked ON_LEAVE. Absent without outpass raises an alert."
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select className="w-32" value={floor} onChange={(e) => setFloor(e.target.value)}>
+              <option value="">All floors</option>
+              {Array.from({ length: floorCount }, (_, i) => i + 1).map((f) => (
+                <option key={f} value={f}>
+                  Floor {f}
+                </option>
+              ))}
+            </Select>
             <Input
               type="date"
               className="w-40"
               value={date}
+              max={todayIstDate()}
               onChange={(e) => setDate(e.target.value)}
             />
-            <Button loading={save.isPending} onClick={() => save.mutate()}>
+            <Button
+              loading={save.isPending}
+              disabled={Object.keys(marks).length === 0}
+              title={unmarked ? `${unmarked} student(s) not marked yet` : undefined}
+              onClick={() => save.mutate()}
+            >
               Save Roll Call
             </Button>
           </div>
@@ -75,23 +107,26 @@ export function RollCallPage() {
       {query.data && query.data.length > 0 && (
         <div className="space-y-2">
           {query.data.map((row) => {
-            const current = marks[row.student_id] || row.status;
+            const current = marks[row.student.id];
             return (
               <Card
-                key={row.student_id}
+                key={row.student.id}
                 className="flex flex-wrap items-center justify-between gap-2 p-3.5"
               >
                 <div className="text-sm">
                   <p className="font-bold">
-                    {row.student_name || row.student_id}{" "}
+                    {row.student.full_name}{" "}
                     {row.room_number && (
                       <span className="font-normal text-warm-muted">· Room {row.room_number}</span>
                     )}
                   </p>
-                  <p className="text-xs text-warm-muted">{row.roll_no}</p>
+                  <p className="text-xs text-warm-muted">
+                    {row.student.roll_no}
+                    {!current && <span className="ml-1 text-amber-700">· not marked</span>}
+                  </p>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  {row.auto_marked || current === "ON_LEAVE" ? (
+                  {row.has_active_outpass ? (
                     <Badge variant={statusVariant("ON_LEAVE")}>ON LEAVE (Auto)</Badge>
                   ) : (
                     (["PRESENT", "ABSENT"] as const).map((st) => (
@@ -101,7 +136,7 @@ export function RollCallPage() {
                         variant={
                           current === st ? (st === "PRESENT" ? "teal" : "danger") : "outline"
                         }
-                        onClick={() => setMarks((p) => ({ ...p, [row.student_id]: st }))}
+                        onClick={() => setMarks((p) => ({ ...p, [row.student.id]: st }))}
                       >
                         {st}
                       </Button>

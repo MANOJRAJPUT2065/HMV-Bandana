@@ -13,6 +13,8 @@ const bin = process.platform === "win32" ? "npx.cmd" : "npx";
 try {
   execFileSync(bin, ["openapi-typescript", source, "-o", outFile], {
     stdio: "inherit",
+    // Node 20+ refuses to spawn .cmd files on Windows without a shell
+    shell: process.platform === "win32",
   });
 } catch {
   if (!existsSync(fileCandidate)) {

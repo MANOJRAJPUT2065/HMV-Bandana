@@ -12,16 +12,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export function CafePage() {
-  const [cart, setCart] = useState<Record<string, number>>({});
-  const [cancelOrderId, setCancelOrderId] = useState<string | null>(null);
+  const [cart, setCart] = useState<Record<number, number>>({});
+  const [cancelOrderId, setCancelOrderId] = useState<number | null>(null);
   const qc = useQueryClient();
 
   const menuQuery = useQuery({
     queryKey: ["cafe-menu"],
-    queryFn: async () => {
-      const res = await api.get<CafeMenuItem[] | ListResponse<CafeMenuItem>>("/cafe/menu");
-      return Array.isArray(res) ? res : res.items || [];
-    },
+    queryFn: () => api.get<CafeMenuItem[]>("/cafe/menu"),
   });
 
   const ordersQuery = useQuery({
@@ -35,7 +32,7 @@ export function CafePage() {
     mutationFn: () => {
       const items = Object.entries(cart)
         .filter(([, qty]) => qty > 0)
-        .map(([item_id, qty]) => ({ item_id, qty }));
+        .map(([itemId, qty]) => ({ item_id: Number(itemId), qty }));
       return api.post<CafeOrder>("/cafe/orders", { items });
     },
     onSuccess: (order) => {
@@ -46,7 +43,7 @@ export function CafePage() {
   });
 
   const cancelOrder = useMutation({
-    mutationFn: (id: string) =>
+    mutationFn: (id: number) =>
       api.patch(`/cafe/orders/${id}/status`, { status: "CANCELLED" }),
     onSuccess: () => {
       toast.success("Order cancelled.");
@@ -207,7 +204,7 @@ export function CafePage() {
                     </div>
                     <p className="mt-1 text-xs text-warm-muted">{formatDateTime(o.created_at)}</p>
                   </div>
-                  <span className="font-bold">{formatCurrency(o.total_amount)}</span>
+                  <span className="font-bold">{formatCurrency(o.total)}</span>
                 </div>
                 <p className="mt-2 text-xs text-warm-muted">
                   {o.items.map((i) => `${i.name || "Item"} × ${i.qty}`).join(", ")}

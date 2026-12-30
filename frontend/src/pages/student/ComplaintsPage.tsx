@@ -84,7 +84,7 @@ export function ComplaintsPage() {
   });
 
   const reopenMutation = useMutation({
-    mutationFn: (id: string) => api.post(`/complaints/${id}/reopen`),
+    mutationFn: (id: number) => api.post<Complaint>(`/complaints/${id}/reopen`),
     onSuccess: () => {
       toast.success("Complaint reopened.");
       void qc.invalidateQueries({ queryKey: ["complaints"] });
@@ -186,12 +186,13 @@ export function ComplaintsPage() {
                         <Badge variant={statusVariant(c.status)}>{formatEnum(c.status)}</Badge>
                         <Badge variant={statusVariant(c.priority)}>{c.priority}</Badge>
                         <Badge variant="plum">{formatEnum(c.category)}</Badge>
-                        {c.overdue && <Badge variant="danger">Overdue (&gt;48h)</Badge>}
+                        {c.is_overdue && <Badge variant="danger">Overdue (&gt;48h)</Badge>}
+                        {c.has_photo && <Badge variant="muted">Photo attached</Badge>}
                       </div>
                       <p className="font-medium">{c.description}</p>
                       <p className="text-xs text-warm-muted">{formatDateTime(c.created_at)}</p>
-                      {c.resolution_note && (
-                        <p className="text-xs text-teal-hover">Update: {c.resolution_note}</p>
+                      {c.note && (
+                        <p className="text-xs text-teal-hover">Update: {c.note}</p>
                       )}
                     </div>
                     {canReopen && (

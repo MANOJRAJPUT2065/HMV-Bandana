@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import type { FeeRecord, ListResponse } from "@/lib/types";
+import type { FeeRecord } from "@/lib/types";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { EmptyState, ErrorState, LoadingState, PageHeader } from "@/components/StateViews";
 import { Badge, statusVariant } from "@/components/ui/badge";
@@ -9,10 +9,7 @@ import { Card } from "@/components/ui/card";
 export function FeesPage() {
   const query = useQuery({
     queryKey: ["fees", "me"],
-    queryFn: async () => {
-      const res = await api.get<FeeRecord[] | ListResponse<FeeRecord>>("/fees/me");
-      return Array.isArray(res) ? res : res.items || [];
-    },
+    queryFn: () => api.get<FeeRecord[]>("/fees/me"),
   });
 
   return (
@@ -36,6 +33,7 @@ export function FeesPage() {
                 <span className="text-lg font-extrabold text-plum">
                   {formatCurrency(f.amount)}
                 </span>
+                {f.overdue && <Badge variant="danger">Overdue</Badge>}
                 <Badge variant={statusVariant(f.status)}>{f.status}</Badge>
               </div>
             </Card>

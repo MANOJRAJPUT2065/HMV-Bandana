@@ -5,21 +5,22 @@ import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import type { ListResponse, Visit } from "@/lib/types";
-import { formatDate, formatEnum, todayIst } from "@/lib/utils";
+import type { ListResponse, Settings, Student, Visit } from "@/lib/types";
+import { useAuth } from "@/lib/auth";
+import { formatEnum } from "@/lib/utils";
+import { formatIstDateTime, todayIstDate, toIstIso } from "@/lib/time";
 import { Pagination } from "@/components/Pagination";
 import { EmptyState, ErrorState, LoadingState, PageHeader } from "@/components/StateViews";
 import { Badge, statusVariant } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { FieldError, Input, Label } from "@/components/ui/form-controls";
+import { FieldError, Input, Label, Select } from "@/components/ui/form-controls";
 
 const schema = z.object({
-  guardian_name: z.string().trim().min(2, "Enter guardian name"),
-  relation: z.string().trim().min(2, "Enter relation"),
+  guardian_id: z.coerce.number().int().positive("Choose an approved guardian"),
   visit_date: z.string().min(1, "Choose visit date"),
-  expected_time: z.string().optional(),
-  purpose: z.string().optional(),
+  expected_time: z.string().min(1, "Choose expected time"),
+  purpose: z.string().trim().max(200, "Keep it under 200 characters").optional(),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -27,6 +28,7 @@ type FormValues = z.infer<typeof schema>;
 export function VisitorsPage() {
   const [page, setPage] = useState(1);
   const qc = useQueryClient();
+  const { user } = useAuth();
   const {
     register,
     handleSubmit,
@@ -34,8 +36,21 @@ export function VisitorsPage() {
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { visit_date: todayIst(), expected_time: "14:00" },
+    defaultValues: { visit_date: todayIstDate(), expected_time: "14:00" },
   });
+
+  const profileQuery = useQuery({
+    queryKey: ["student", user?.id],
+    queryFn: () => api.get<Student>(`/students/${user!.id}`),
+    enabled: Boolean(user?.id),
+  });
+  const approvedGuardians = (profileQuery.data?.guardians ?? []).filter((g) => g.approved);
+
+  const settingsQuery = useQuery({
+    queryKey: ["settings"],
+    queryFn: () => api.get<Settings>("/settings", undefined, true),
+  });
+  const hours = settingsQuery.data?.visiting_hours ?? { start: "10:00", end: "18:00" };
 
   const query = useQuery({
     queryKey: ["visits", page],
@@ -43,10 +58,15 @@ export function VisitorsPage() {
   });
 
   const create = useMutation({
-    mutationFn: (v: FormValues) => api.post<Visit>("/visits", v),
+    mutationFn: (v: FormValues) =>
+      api.post<Visit>("/visits", {
+        guardian_id: v.guardian_id,
+        scheduled_at: toIstIso(`${v.visit_date}T${v.expected_time}`),
+        purpose: v.purpose ?? "",
+      }),
     onSuccess: () => {
       toast.success("Visit request sent to your warden.");
-      reset({ guardian_name: "", relation: "", visit_date: todayIst(), expected_time: "14:00", purpose: "" });
+      reset({ visit_date: todayIstDate(), expected_time: "14:00", purpose: "" });
       void qc.invalidateQueries({ queryKey: ["visits"] });
     },
   });
@@ -55,7 +75,7 @@ export function VisitorsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Visitor Passes"
-        subtitle="Only your 2 approved guardians may visit in the visitor lounge (10:00–18:00)."
+        subtitle={`Only your approved guardians may visit in the visitor lounge (${hours.start}–${hours.end}).`}
       />
 
       <Card>
@@ -67,15 +87,23 @@ export function VisitorsPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit((v) => create.mutate(v))} className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <Label htmlFor="v-name">Approved guardian name</Label>
-              <Input id="v-name" placeholder="Guardian full name" {...register("guardian_name")} />
-              <FieldError message={errors.guardian_name?.message} />
-            </div>
-            <div>
-              <Label htmlFor="v-rel">Relation</Label>
-              <Input id="v-rel" placeholder="Mother / Father" {...register("relation")} />
-              <FieldError message={errors.relation?.message} />
+            <div className="sm:col-span-2">
+              <Label htmlFor="v-guardian">Approved guardian</Label>
+              <Select id="v-guardian" defaultValue="" {...register("guardian_id")}>
+                <option value="" disabled>
+                  {profileQuery.isLoading
+                    ? "Loading guardians…"
+                    : approvedGuardians.length === 0
+                      ? "No approved guardians on file"
+                      : "Select guardian"}
+                </option>
+                {approvedGuardians.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name} ({g.relation})
+                  </option>
+                ))}
+              </Select>
+              <FieldError message={errors.guardian_id?.message} />
             </div>
             <div>
               <Label htmlFor="v-date">Visit date</Label>
@@ -84,14 +112,25 @@ export function VisitorsPage() {
             </div>
             <div>
               <Label htmlFor="v-time">Expected time</Label>
-              <Input id="v-time" type="time" {...register("expected_time")} />
+              <Input
+                id="v-time"
+                type="time"
+                min={hours.start}
+                max={hours.end}
+                {...register("expected_time")}
+              />
+              <FieldError message={errors.expected_time?.message} />
             </div>
             <div className="sm:col-span-2">
               <Label htmlFor="v-purpose">Purpose (optional)</Label>
               <Input id="v-purpose" placeholder="Dropping luggage / family visit" {...register("purpose")} />
             </div>
             <div className="sm:col-span-2">
-              <Button type="submit" loading={create.isPending}>
+              <Button
+                type="submit"
+                loading={create.isPending}
+                disabled={approvedGuardians.length === 0}
+              >
                 Request Visit
               </Button>
             </div>
@@ -113,15 +152,14 @@ export function VisitorsPage() {
                 <div className="text-sm">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant={statusVariant(v.status)}>{formatEnum(v.status)}</Badge>
-                    <span className="font-bold">{v.guardian_name}</span>
-                    <span className="text-warm-muted">({v.relation})</span>
+                    <span className="font-bold">{v.guardian.name}</span>
+                    <span className="text-warm-muted">({v.guardian.relation})</span>
                   </div>
                   <p className="mt-1 text-xs text-warm-muted">
-                    {formatDate(v.visit_date)}
-                    {v.expected_time ? ` · ${v.expected_time}` : ""}
+                    {formatIstDateTime(v.scheduled_at)}
                   </p>
-                  {v.refusal_reason && (
-                    <p className="mt-1 text-xs text-red-700">Note: {v.refusal_reason}</p>
+                  {v.note && (
+                    <p className="mt-1 text-xs text-red-700">Note: {v.note}</p>
                   )}
                 </div>
                 {v.visit_code && (v.status === "APPROVED" || v.status === "CHECKED_IN") && (

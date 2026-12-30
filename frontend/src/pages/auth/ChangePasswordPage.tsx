@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
+import { ApiError } from "@/lib/api";
 import { defaultRouteFor, useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,12 +13,22 @@ import { FieldError, Input, Label } from "@/components/ui/form-controls";
 const schema = z
   .object({
     current_password: z.string().min(1, "Enter your current password"),
-    new_password: z.string().min(8, "Use at least 8 characters"),
+    // Mirrors the backend rule (422 WEAK_PASSWORD): ≥8 chars with a letter, a number and a symbol.
+    new_password: z
+      .string()
+      .min(8, "Use at least 8 characters")
+      .regex(/[A-Za-z]/, "Include at least one letter")
+      .regex(/\d/, "Include at least one number")
+      .regex(/[^A-Za-z0-9]/, "Include at least one symbol"),
     confirm_password: z.string().min(1, "Confirm your new password"),
   })
   .refine((d) => d.new_password === d.confirm_password, {
     path: ["confirm_password"],
     message: "Passwords do not match",
+  })
+  .refine((d) => d.new_password !== d.current_password, {
+    path: ["new_password"],
+    message: "New password must be different from the current one",
   });
 
 type FormValues = z.infer<typeof schema>;
@@ -30,6 +41,7 @@ export function ChangePasswordPage() {
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors },
   } = useForm<FormValues>({ resolver: zodResolver(schema) });
 
@@ -43,8 +55,15 @@ export function ChangePasswordPage() {
           replace: true,
         });
       }
-    } catch {
-      // Toast shown by api client
+    } catch (err) {
+      // Toast shown by api client; also pin server field errors (WRONG_PASSWORD, WEAK_PASSWORD…) to inputs.
+      if (err instanceof ApiError) {
+        for (const [field, message] of Object.entries(err.fields)) {
+          if (field === "current_password" || field === "new_password") {
+            setError(field, { message });
+          }
+        }
+      }
     } finally {
       setSubmitting(false);
     }

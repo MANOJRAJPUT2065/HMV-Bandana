@@ -130,3 +130,20 @@ def test_chief_user_management_and_role_audit(api, db):
     assert p.status_code == 200 and p.json()["role"] == "WARDEN"
     assert "ROLE_CHANGED" in set(db.scalars(select(AuditLog.action)))
     assert api.as_("warden.kirti").get("/users").status_code == 403
+
+
+def test_student_lookup_and_staff_list(api, db):
+    r = api.as_("library").get("/students/lookup", params={"roll_no": "hmv24005"})
+    assert r.status_code == 200 and r.json()["id"] == user_id(db, "student05") and "phone" not in r.json()
+    assert api.as_("cafe").get("/students/lookup", params={"roll_no": "HMV24005"}).status_code == 403
+    assert api.as_("warden.pragati").get("/students/lookup", params={"roll_no": "HMV24005"}).status_code == 403
+    assert api.as_("library").get("/students/lookup", params={"roll_no": "NOPE1"}).status_code == 404
+    staff = api.as_("warden.kirti").get("/staff", params={"facility": "MAINTENANCE"}).json()
+    assert [s["full_name"] for s in staff] == ["Rekha Devi"]
+    assert api.as_("student01").get("/staff", params={"facility": "MAINTENANCE"}).status_code == 403
+
+
+def test_profile_null_clears_field(api, db):
+    sid = user_id(db, "student01")
+    r = api.as_("student01").patch(f"/students/{sid}", json={"phone": None, "medical_notes": None})
+    assert r.status_code == 200 and r.json()["phone"] == ""

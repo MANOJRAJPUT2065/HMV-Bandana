@@ -2,8 +2,9 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import type { CafeMenuItem, CafeOrder, CafeOrderStatus, ListResponse } from "@/lib/types";
-import { formatCurrency, formatEnum } from "@/lib/utils";
+import type { CafeMenuItem, CafeOrder, CafeOrderStatus, Id, ListResponse } from "@/lib/types";
+import { formatInr } from "@/lib/format";
+import { formatEnum } from "@/lib/utils";
 import { ErrorState, LoadingState, PageHeader } from "@/components/StateViews";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,20 +25,22 @@ export function CafeStaffBoard() {
 
   const ordersQuery = useQuery({
     queryKey: ["cafe-orders", "staff"],
-    queryFn: () => api.get<ListResponse<CafeOrder>>("/cafe/orders", { page: 1, page_size: 50 }),
+    queryFn: () => api.get<ListResponse<CafeOrder>>("/cafe/orders", {
+        active: true,
+        today: true,
+        page: 1,
+        page_size: 100,
+      }),
     refetchInterval: 10000,
   });
 
   const menuQuery = useQuery({
     queryKey: ["cafe-menu"],
-    queryFn: async () => {
-      const res = await api.get<CafeMenuItem[] | ListResponse<CafeMenuItem>>("/cafe/menu");
-      return Array.isArray(res) ? res : res.items || [];
-    },
+    queryFn: () => api.get<CafeMenuItem[]>("/cafe/menu"),
   });
 
   const move = useMutation({
-    mutationFn: (p: { id: string; status: CafeOrderStatus }) =>
+    mutationFn: (p: { id: Id; status: CafeOrderStatus }) =>
       api.patch(`/cafe/orders/${p.id}/status`, { status: p.status }),
     onSuccess: () => {
       toast.success("Order status updated.");
@@ -61,6 +64,7 @@ export function CafeStaffBoard() {
         price: Number(price),
         is_veg: true,
         available: true,
+        description: "",
       }),
     onSuccess: () => {
       toast.success("Menu item added.");
@@ -90,9 +94,10 @@ export function CafeStaffBoard() {
                     <Card key={o.id} className="p-3 text-sm">
                       <div className="flex items-center justify-between">
                         <span className="font-extrabold text-plum">Token #{o.token_number}</span>
-                        <span className="font-bold">{formatCurrency(o.total_amount)}</span>
+                        <span className="font-bold">{formatInr(o.total)}</span>
                       </div>
-                      <p className="text-xs text-warm-muted">{o.student_name}</p>
+                      <p className="text-xs text-warm-muted">{o.student.full_name}
+                        {o.student.roll_no ? ` (${o.student.roll_no})` : ""}</p>
                       <p className="mt-1 text-xs">
                         {o.items.map((i) => `${i.name || "Item"} × ${i.qty}`).join(", ")}
                       </p>
@@ -142,7 +147,7 @@ export function CafeStaffBoard() {
             <div className="flex items-end">
               <Button
                 className="w-full"
-                disabled={!name.trim()}
+                disabled={name.trim().length < 2 || !(Number(price) > 0)}
                 loading={addItem.isPending}
                 onClick={() => addItem.mutate()}
               >
@@ -159,7 +164,7 @@ export function CafeStaffBoard() {
                 <div>
                   <p className="font-bold">{item.name}</p>
                   <p className="text-xs text-warm-muted">
-                    {item.category} · {formatCurrency(item.price)}
+                    {item.category} · {formatInr(item.price)}
                   </p>
                 </div>
                 <Button

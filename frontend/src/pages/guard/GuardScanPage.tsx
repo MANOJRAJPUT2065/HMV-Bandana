@@ -10,6 +10,22 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/form-controls";
 
+/** Human text for the denial codes POST /gate/scan returns in `reason`. */
+const DENIAL_REASONS: Record<string, string> = {
+  INVALID_TOKEN: "Invalid QR code — not an HMV outpass.",
+  TOKEN_EXPIRED: "QR expired — ask the student to refresh it on her phone.",
+  TOKEN_ALREADY_USED: "This QR was already scanned — ask for a fresh one.",
+  WRONG_HOSTEL: "Student belongs to another hostel.",
+  NOT_APPROVED: "Outpass is not approved.",
+  ALREADY_USED: "Outpass already used (student already out or returned).",
+  OUTSIDE_TIME_WINDOW: "Outside the outpass time window (exit allowed from 15 min before start until end).",
+  NOT_OUT: "Return scan without an exit scan.",
+};
+
+function describeReason(reason: string): string {
+  return DENIAL_REASONS[reason] ?? reason;
+}
+
 export function GuardScanPage() {
   const [direction, setDirection] = useState<GateDirection>("OUT");
   const [manualToken, setManualToken] = useState("");
@@ -176,11 +192,20 @@ export function GuardScanPage() {
               </Badge>
               {lastResult.student && (
                 <p className="mt-1 font-bold text-warm-text">
-                  {lastResult.student.full_name} ({lastResult.student.roll_no})
+                  {lastResult.student.full_name}
+                  {lastResult.student.roll_no ? ` (${lastResult.student.roll_no})` : ""}
                 </p>
               )}
               {lastResult.reason && (
-                <p className="mt-1 text-sm text-warm-muted">{lastResult.reason}</p>
+                <p className="mt-1 text-sm text-warm-muted">
+                  {describeReason(lastResult.reason)}
+                  {DENIAL_REASONS[lastResult.reason] && (
+                    <span className="ml-1 font-mono text-xs">({lastResult.reason})</span>
+                  )}
+                </p>
+              )}
+              {lastResult.outpass_id !== null && (
+                <p className="mt-1 text-xs text-warm-muted">Outpass #{lastResult.outpass_id}</p>
               )}
             </div>
           </div>

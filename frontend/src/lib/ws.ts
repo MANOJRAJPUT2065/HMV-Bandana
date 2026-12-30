@@ -56,8 +56,17 @@ export function useAlertsSocket(
             // Ignore malformed socket frames
           }
         };
-        socket.onclose = () => {
+        socket.onclose = (event) => {
           setConnected(false);
+          // 4401 = bad/expired token, 4403 = role may not receive alerts: don't hammer the server
+          if (event.code === 4403) {
+            closed = true;
+            return;
+          }
+          if (event.code === 4401 && attempt > 2) {
+            closed = true;
+            return;
+          }
           if (!closed) {
             const delay = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)];
             attempt += 1;

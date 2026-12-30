@@ -33,8 +33,10 @@ export function NoticesPage() {
                     Pinned
                   </Badge>
                 )}
-                <Badge variant="muted">{n.hostel_name || "All Hostels"}</Badge>
-                <span className="text-xs text-warm-muted">{formatDateTime(n.created_at)}</span>
+                <Badge variant="muted">{n.hostel_id == null ? "All Hostels" : "Your Hostel"}</Badge>
+                <span className="text-xs text-warm-muted">
+                  {formatDateTime(n.created_at)} · {n.author_name}
+                </span>
               </div>
               <h3 className="mt-2 text-base font-bold">{n.title}</h3>
               <p className="mt-1 whitespace-pre-line text-sm text-warm-muted">{n.body}</p>

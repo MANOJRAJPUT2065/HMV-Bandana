@@ -29,12 +29,7 @@ export function SosButton() {
   const contactsQuery = useQuery({
     queryKey: ["emergency-contacts"],
     queryFn: async () => {
-      const res = await api.get<EmergencyContact[] | ListResponse<EmergencyContact>>(
-        "/emergency-contacts",
-        undefined,
-        true,
-      );
-      return Array.isArray(res) ? res : res.items || [];
+      return api.get<EmergencyContact[]>("/emergency-contacts", undefined, true);
     },
     enabled: open && (failed || !navigator.onLine),
   });
@@ -54,7 +49,7 @@ export function SosButton() {
     setSending(true);
     setFailed(false);
     try {
-      await api.post("/sos", { note: note.trim() || undefined });
+      await api.post("/sos", { note: note.trim() });
       toast.success(en.sos.sentToast);
       setNote("");
       void qc.invalidateQueries({ queryKey: ["sos-mine-active"] });
@@ -119,9 +114,9 @@ export function SosButton() {
                   Sent at {formatIstDateTime(activeAlert.created_at)}
                 </p>
                 {activeAlert.note && <p className="text-sm">{activeAlert.note}</p>}
-                {activeAlert.resolution_note && (
+                {(activeAlert.resolve_note || activeAlert.acknowledge_note) && (
                   <p className="text-xs font-semibold text-teal-hover">
-                    Update: {activeAlert.resolution_note}
+                    Update: {activeAlert.resolve_note || activeAlert.acknowledge_note}
                   </p>
                 )}
               </div>

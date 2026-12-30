@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { GateLog, ListResponse } from "@/lib/types";
-import { formatDateTime } from "@/lib/utils";
+import { formatIstDateTime } from "@/lib/time";
 import { Pagination } from "@/components/Pagination";
 import { EmptyState, ErrorState, LoadingState, PageHeader } from "@/components/StateViews";
 import { Badge, statusVariant } from "@/components/ui/badge";
@@ -17,7 +17,7 @@ export function GuardGateLogPage() {
 
   return (
     <div>
-      <PageHeader title="Gate Log" subtitle="Every allowed and denied QR scan is recorded here." />
+      <PageHeader title="Gate Log" subtitle="Every allowed and denied QR scan and visitor check-in is recorded here." />
       {query.isLoading && <LoadingState />}
       {query.isError && <ErrorState onRetry={() => query.refetch()} />}
       {query.data && query.data.items.length === 0 && <EmptyState title="No gate scans yet" />}
@@ -38,17 +38,20 @@ export function GuardGateLogPage() {
                 {query.data.items.map((log) => (
                   <tr key={log.id} className="border-b border-warm-border/60 last:border-0">
                     <td className="px-4 py-3">
-                      <p className="font-bold">{log.student_name}</p>
-                      <p className="text-xs text-warm-muted">{log.roll_no}</p>
+                      <p className="font-bold">{log.student?.full_name || "—"}</p>
+                      <p className="text-xs text-warm-muted">{log.student?.roll_no || ""}</p>
                     </td>
                     <td className="px-4 py-3">
-                      <Badge variant="plum">{log.direction}</Badge>
+                      <div className="flex flex-wrap gap-1">
+                        <Badge variant="plum">{log.direction}</Badge>
+                        <Badge variant="muted">{log.kind === "VISIT" ? "Visitor" : "Outpass"}</Badge>
+                      </div>
                     </td>
                     <td className="px-4 py-3">
                       <Badge variant={statusVariant(log.result)}>{log.result}</Badge>
                     </td>
                     <td className="px-4 py-3 text-xs text-warm-muted">{log.reason || "—"}</td>
-                    <td className="px-4 py-3 text-xs">{formatDateTime(log.scanned_at)}</td>
+                    <td className="px-4 py-3 text-xs">{formatIstDateTime(log.created_at)}</td>
                   </tr>
                 ))}
               </tbody>

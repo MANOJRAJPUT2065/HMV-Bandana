@@ -39,7 +39,7 @@ Exceptions that return a plain array because they are small, fixed-size lookups:
 
 | Area | STUDENT | WARDEN (own hostel) | CHIEF_WARDEN | GUARD (own hostel) | STAFF (own facility) |
 |---|---|---|---|---|---|
-| Students | own profile (read, edit phone/address/medical/guardians) | list/create/edit | everything | – | MEDICAL: read medical notes |
+| Students | own profile (read, edit phone/address/medical/guardians) | list/create/edit, lookup by roll no | everything | – | MEDICAL: read medical notes; LIBRARY: lookup by roll no |
 | Users | – | – | list/create/edit/reset password | – | – |
 | Rooms & allotment | request room change | allot, vacate, transfer, decide requests | all hostels | – | – |
 | Outpass | apply, cancel, QR, on-my-way | approve/reject, guardian confirm | all hostels | read | – |
@@ -158,7 +158,7 @@ Generated from `openapi.json` (`python export_openapi.py`). Body/success names a
 |---|---|---|---|
 | POST | `/auth/login` | LoginIn | 200 TokenOut |
 | POST | `/auth/refresh` | RefreshIn | 200 TokenOut |
-| POST | `/auth/logout` |  | 200 Message |
+| POST | `/auth/logout` | LogoutIn | 200 Message |
 | GET | `/auth/me` |  | 200 UserOut |
 | POST | `/auth/change-password` | ChangePasswordIn | 200 Message |
 
@@ -168,6 +168,8 @@ Generated from `openapi.json` (`python export_openapi.py`). Body/success names a
 |---|---|---|---|
 | GET | `/students` |  | 200 Page_StudentOut_ |
 | POST | `/students` | StudentCreate | 201 StudentOut |
+| GET | `/students/lookup` |  | 200 UserBrief |
+| GET | `/staff` |  | 200 list[UserBrief] |
 | GET | `/students/{student_id}` |  | 200 StudentOut |
 | PATCH | `/students/{student_id}` | StudentUpdate | 200 StudentOut |
 | GET | `/users` |  | 200 Page_UserAdminOut_ |

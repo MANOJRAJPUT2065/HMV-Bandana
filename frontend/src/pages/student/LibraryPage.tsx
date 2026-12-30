@@ -3,20 +3,32 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, Search } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import type { LibraryBook, ListResponse, ReadingSeat } from "@/lib/types";
-import { todayIst } from "@/lib/utils";
+import type {
+  LibraryBook,
+  LibraryIssue,
+  LibraryReservation,
+  ListResponse,
+  ReadingSeat,
+  SeatBooking,
+} from "@/lib/types";
+import { formatEnum, todayIst } from "@/lib/utils";
+import { formatIstDate } from "@/lib/time";
+import { formatInr } from "@/lib/format";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Pagination } from "@/components/Pagination";
 import { EmptyState, ErrorState, LoadingState, PageHeader } from "@/components/StateViews";
-import { Badge } from "@/components/ui/badge";
+import { Badge, statusVariant } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/form-controls";
 
 export function LibraryPage() {
-  const [tab, setTab] = useState<"books" | "seats">("books");
+  const [tab, setTab] = useState<"books" | "mine" | "seats">("books");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const [seatDate, setSeatDate] = useState(todayIst());
+  const [slotStart, setSlotStart] = useState<string | null>(null);
+  const [cancelSeatBookingId, setCancelSeatBookingId] = useState<number | null>(null);
   const qc = useQueryClient();
 
   const booksQuery = useQuery({
@@ -28,34 +40,75 @@ export function LibraryPage() {
 
   const seatsQuery = useQuery({
     queryKey: ["library-seats", seatDate],
-    queryFn: async () => {
-      const res = await api.get<ReadingSeat[] | ListResponse<ReadingSeat>>(
-        "/library/seats",
-        { date: seatDate },
-      );
-      return Array.isArray(res) ? res : res.items || [];
-    },
+    queryFn: () => api.get<ReadingSeat[]>("/library/seats", { date: seatDate }),
     enabled: tab === "seats",
   });
 
+  const seatBookingsQuery = useQuery({
+    queryKey: ["library-seat-bookings", seatDate],
+    queryFn: () =>
+      api.get<ListResponse<SeatBooking>>("/library/seat-bookings", {
+        date: seatDate,
+        page_size: 100,
+      }),
+    enabled: tab === "seats",
+  });
+
+  const issuesQuery = useQuery({
+    queryKey: ["library-issues", "mine"],
+    queryFn: () =>
+      api.get<ListResponse<LibraryIssue>>("/library/issues", { active: true, page_size: 100 }),
+    enabled: tab === "mine",
+  });
+
+  const reservationsQuery = useQuery({
+    queryKey: ["library-reservations", "mine"],
+    queryFn: () =>
+      api.get<ListResponse<LibraryReservation>>("/library/reservations", { page_size: 100 }),
+    enabled: tab === "mine",
+  });
+
+  const slotOptions = seatsQuery.data?.[0]?.slots.map((sl) => sl.slot_start) ?? [];
+  const activeSlot = slotStart && slotOptions.includes(slotStart) ? slotStart : slotOptions[0];
+
   const reserve = useMutation({
-    mutationFn: (bookId: string) => api.post("/library/reservations", { book_id: bookId }),
+    mutationFn: (bookId: number) => api.post("/library/reservations", { book_id: bookId }),
     onSuccess: () => {
       toast.success("Reserved! You'll be notified when it's back.");
       void qc.invalidateQueries({ queryKey: ["library-books"] });
+      void qc.invalidateQueries({ queryKey: ["library-reservations"] });
+    },
+  });
+
+  const renew = useMutation({
+    mutationFn: (issueId: number) => api.post<LibraryIssue>(`/library/issues/${issueId}/renew`),
+    onSuccess: () => {
+      toast.success("Book renewed for 14 more days.");
+      void qc.invalidateQueries({ queryKey: ["library-issues"] });
+    },
+  });
+
+  const cancelSeat = useMutation({
+    mutationFn: (bookingId: number) => api.delete(`/library/seat-bookings/${bookingId}`),
+    onSuccess: () => {
+      toast.success("Seat booking cancelled.");
+      setCancelSeatBookingId(null);
+      void qc.invalidateQueries({ queryKey: ["library-seats"] });
+      void qc.invalidateQueries({ queryKey: ["library-seat-bookings"] });
     },
   });
 
   const bookSeat = useMutation({
-    mutationFn: (seat: ReadingSeat) =>
-      api.post("/library/seat-bookings", {
-        seat_id: seat.id,
-        date: seat.date,
-        slot_label: seat.slot_label,
+    mutationFn: (p: { seatId: number; slotStart: string }) =>
+      api.post<SeatBooking>("/library/seat-bookings", {
+        seat_id: p.seatId,
+        date: seatDate,
+        slot_start: p.slotStart,
       }),
     onSuccess: () => {
       toast.success("Reading room seat booked.");
       void qc.invalidateQueries({ queryKey: ["library-seats"] });
+      void qc.invalidateQueries({ queryKey: ["library-seat-bookings"] });
     },
   });
 
@@ -70,6 +123,9 @@ export function LibraryPage() {
         <Button variant={tab === "books" ? "default" : "outline"} onClick={() => setTab("books")}>
           <BookOpen className="h-4 w-4" />
           Search Books
+        </Button>
+        <Button variant={tab === "mine" ? "default" : "outline"} onClick={() => setTab("mine")}>
+          My Books
         </Button>
         <Button variant={tab === "seats" ? "default" : "outline"} onClick={() => setTab("seats")}>
           Reading Room Seats
@@ -137,6 +193,85 @@ export function LibraryPage() {
         </div>
       )}
 
+      {tab === "mine" && (
+        <div className="space-y-5">
+          <div>
+            <h2 className="mb-3 text-lg font-bold">Issued to me</h2>
+            {issuesQuery.isLoading && <LoadingState />}
+            {issuesQuery.isError && <ErrorState onRetry={() => issuesQuery.refetch()} />}
+            {issuesQuery.data && issuesQuery.data.items.length === 0 && (
+              <EmptyState title="No books issued right now" />
+            )}
+            {issuesQuery.data && issuesQuery.data.items.length > 0 && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {issuesQuery.data.items.map((iss) => (
+                  <Card key={iss.id} className="flex flex-col justify-between p-4">
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="font-bold">{iss.book.title}</h3>
+                        {iss.overdue ? (
+                          <Badge variant="danger">Overdue · {iss.days_late}d</Badge>
+                        ) : (
+                          <Badge variant="teal">Due {formatIstDate(iss.due_at)}</Badge>
+                        )}
+                      </div>
+                      <p className="text-sm text-warm-muted">{iss.book.author}</p>
+                      <p className="mt-1 text-xs text-warm-muted">
+                        Issued {formatIstDate(iss.issued_at)} · Due {formatIstDate(iss.due_at)} ·
+                        Renewals {iss.renewals}/1
+                      </p>
+                      {iss.fine > 0 && (
+                        <p className="mt-1 text-xs font-semibold text-red-700">
+                          Fine so far: {formatInr(iss.fine)}
+                        </p>
+                      )}
+                    </div>
+                    {iss.renewals < 1 && !iss.overdue && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="mt-3"
+                        loading={renew.isPending}
+                        onClick={() => renew.mutate(iss.id)}
+                      >
+                        Renew
+                      </Button>
+                    )}
+                  </Card>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <h2 className="mb-3 text-lg font-bold">My reservations</h2>
+            {reservationsQuery.isLoading && <LoadingState />}
+            {reservationsQuery.isError && (
+              <ErrorState onRetry={() => reservationsQuery.refetch()} />
+            )}
+            {reservationsQuery.data && reservationsQuery.data.items.length === 0 && (
+              <EmptyState title="No reservations" />
+            )}
+            {reservationsQuery.data && reservationsQuery.data.items.length > 0 && (
+              <div className="space-y-2">
+                {reservationsQuery.data.items.map((r) => (
+                  <Card key={r.id} className="flex items-center justify-between gap-3 p-3">
+                    <div className="text-sm">
+                      <p className="font-bold">{r.book.title}</p>
+                      <p className="text-xs text-warm-muted">
+                        Reserved {formatIstDate(r.created_at)}
+                        {r.position != null ? ` · Queue position ${r.position}` : ""}
+                      </p>
+                    </div>
+                    <Badge variant={statusVariant(r.status)}>{formatEnum(r.status)}</Badge>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {tab === "seats" && (
         <div className="space-y-4">
           <Input
@@ -150,34 +285,83 @@ export function LibraryPage() {
           {seatsQuery.data && seatsQuery.data.length === 0 && (
             <EmptyState title="No reading room seats listed for this date" />
           )}
-          {seatsQuery.data && seatsQuery.data.length > 0 && (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-              {seatsQuery.data.map((s) => (
-                <Card key={`${s.id}-${s.slot_label}`} className="p-3 text-center">
-                  <p className="font-bold text-plum">Seat {s.seat_number}</p>
-                  <p className="text-xs text-warm-muted">{s.slot_label}</p>
-                  <div className="mt-2">
-                    {s.booked_by_me ? (
-                      <Badge variant="teal">Your Seat</Badge>
-                    ) : s.booked ? (
-                      <Badge variant="muted">Booked</Badge>
-                    ) : (
-                      <Button
-                        size="sm"
-                        className="w-full"
-                        loading={bookSeat.isPending}
-                        onClick={() => bookSeat.mutate(s)}
-                      >
-                        Book
-                      </Button>
-                    )}
-                  </div>
-                </Card>
-              ))}
-            </div>
+          {seatsQuery.data && seatsQuery.data.length > 0 && activeSlot && (
+            <>
+              <div className="flex flex-wrap gap-2">
+                {slotOptions.map((st) => (
+                  <Button
+                    key={st}
+                    size="sm"
+                    variant={st === activeSlot ? "default" : "outline"}
+                    onClick={() => setSlotStart(st)}
+                  >
+                    {st}
+                  </Button>
+                ))}
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                {seatsQuery.data.map((seat) => {
+                  const sl = seat.slots.find((x) => x.slot_start === activeSlot);
+                  if (!sl) return null;
+                  const myBooking = sl.mine
+                    ? seatBookingsQuery.data?.items.find(
+                        (b) => b.seat_id === seat.id && !b.cancelled && b.start_at === sl.start_at,
+                      )
+                    : undefined;
+                  return (
+                    <Card key={seat.id} className="p-3 text-center">
+                      <p className="font-bold text-plum">Seat {seat.label}</p>
+                      <p className="text-xs text-warm-muted">
+                        {sl.slot_start} – {sl.end_at.slice(11, 16)}
+                      </p>
+                      <div className="mt-2">
+                        {sl.mine ? (
+                          <div className="space-y-1.5">
+                            <Badge variant="teal">Your Seat</Badge>
+                            {myBooking && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="w-full"
+                                onClick={() => setCancelSeatBookingId(myBooking.id)}
+                              >
+                                Cancel
+                              </Button>
+                            )}
+                          </div>
+                        ) : sl.booked ? (
+                          <Badge variant="muted">Booked</Badge>
+                        ) : (
+                          <Button
+                            size="sm"
+                            className="w-full"
+                            loading={bookSeat.isPending}
+                            onClick={() =>
+                              bookSeat.mutate({ seatId: seat.id, slotStart: sl.slot_start })
+                            }
+                          >
+                            Book
+                          </Button>
+                        )}
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            </>
           )}
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(cancelSeatBookingId)}
+        title="Cancel seat booking?"
+        description="The seat will be freed for another student."
+        confirmLabel="Cancel booking"
+        loading={cancelSeat.isPending}
+        onCancel={() => setCancelSeatBookingId(null)}
+        onConfirm={() => cancelSeatBookingId && cancelSeat.mutate(cancelSeatBookingId)}
+      />
     </div>
   );
 }

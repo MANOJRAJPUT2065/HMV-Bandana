@@ -29,11 +29,16 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { roleLabel, useAuth } from "@/lib/auth";
-import type { Facility, ListResponse, NotificationItem, Role } from "@/lib/types";
+import type { Facility, Role } from "@/lib/types";
 import { cn, formatEnum } from "@/lib/utils";
 import { Badge } from "../ui/badge";
 import { SosButton } from "../sos/SosButton";
 import { LiveSosBanner } from "../sos/LiveSosBanner";
+
+/** GET /notifications/unread-count */
+interface UnreadCount {
+  unread: number;
+}
 
 interface NavItem {
   to: string;
@@ -132,13 +137,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
 
   const notifQuery = useQuery({
-    queryKey: ["notifications", "badge"],
-    queryFn: () =>
-      api.get<ListResponse<NotificationItem>>(
-        "/notifications",
-        { page: 1, page_size: 20 },
-        true,
-      ),
+    queryKey: ["notifications", "unread-count"],
+    queryFn: () => api.get<UnreadCount>("/notifications/unread-count", undefined, true),
     enabled: Boolean(user),
     refetchInterval: 30000,
   });
@@ -146,7 +146,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (!user) return <>{children}</>;
 
   const navItems = getNavItems(user.role, user.facility);
-  const unread = (notifQuery.data?.items || []).filter((n) => !n.read).length;
+  const unread = notifQuery.data?.unread ?? 0;
   const mobileBottom = navItems.slice(0, 4);
 
   const handleLogout = async () => {

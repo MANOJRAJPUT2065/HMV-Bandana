@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Phone } from "lucide-react";
 import { api } from "@/lib/api";
 import { readOfflineCache, writeOfflineCache } from "@/lib/offlineCache";
-import type { EmergencyContact, ListResponse } from "@/lib/types";
+import type { EmergencyContact, Settings } from "@/lib/types";
 import { EmptyState, ErrorState, LoadingState, PageHeader } from "@/components/StateViews";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -12,12 +12,8 @@ export function EmergencyContactsPage() {
     queryKey: ["emergency-contacts"],
     queryFn: async () => {
       try {
-        const res = await api.get<EmergencyContact[] | ListResponse<EmergencyContact>>(
-          "/emergency-contacts",
-          undefined,
-          true,
-        );
-        const list = Array.isArray(res) ? res : res.items || [];
+        const res = await api.get<EmergencyContact[]>("/emergency-contacts", undefined, true);
+        const list = [...res].sort((a, b) => a.sort_order - b.sort_order);
         writeOfflineCache("emergency_contacts", list);
         return list;
       } catch (err) {
@@ -27,6 +23,15 @@ export function EmergencyContactsPage() {
       }
     },
   });
+
+  // Contacts carry only hostel_id; /settings lists hostel names.
+  const settingsQuery = useQuery({
+    queryKey: ["settings"],
+    queryFn: () => api.get<Settings>("/settings", undefined, true),
+    staleTime: 5 * 60 * 1000,
+  });
+  const hostelName = (id: number | null) =>
+    id === null ? null : settingsQuery.data?.hostels.find((h) => h.hostel_id === id)?.name ?? null;
 
   return (
     <div>
@@ -53,7 +58,9 @@ export function EmergencyContactsPage() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-bold text-warm-text">{c.label}</h3>
-                    {c.hostel_name && <Badge variant="plum">{c.hostel_name}</Badge>}
+                    {hostelName(c.hostel_id) && (
+                      <Badge variant="plum">{hostelName(c.hostel_id)}</Badge>
+                    )}
                     {isHelpline && <Badge variant="danger">24×7 Helpline</Badge>}
                   </div>
                   {c.name && <p className="text-sm text-warm-muted">{c.name}</p>}

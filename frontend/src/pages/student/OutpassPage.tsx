@@ -7,16 +7,16 @@ import { QRCodeSVG } from "qrcode.react";
 import { Clock, Navigation, QrCode, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import type { ListResponse, Outpass, OutpassQr } from "@/lib/types";
+import type { ListResponse, Outpass, OutpassQr, Settings } from "@/lib/types";
+import { useAuth } from "@/lib/auth";
 import { formatEnum } from "@/lib/utils";
 import { en } from "@/i18n/en";
 import {
   formatIstDateTime,
-  qrRefreshDelayMs,
+  todayIstDate,
   toIstIso,
   validateLocalOutpassAgainstCurfew,
 } from "@/lib/time";
-import type { HostelSetting } from "@/lib/types";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Pagination } from "@/components/Pagination";
 import { EmptyState, ErrorState, LoadingState, PageHeader } from "@/components/StateViews";
@@ -30,17 +30,33 @@ const schema = z
     type: z.enum(["LOCAL", "HOME"]),
     destination: z.string().trim().min(2, "Enter your destination"),
     reason: z.string().trim().min(3, "Enter a short reason"),
-    start_time: z.string().min(1, "Select start date & time"),
-    end_time: z.string().min(1, "Select return date & time"),
+    start_at: z.string().min(1, "Select start date & time"),
+    end_at: z.string().min(1, "Select return date & time"),
   })
-  .refine((d) => new Date(d.end_time) > new Date(d.start_time), {
-    path: ["end_time"],
+  .refine((d) => new Date(toIstIso(d.end_at)) > new Date(toIstIso(d.start_at)), {
+    path: ["end_at"],
     message: "Return time must be after departure time",
   });
 
 type FormValues = z.infer<typeof schema>;
 
-function LiveQrModal({ outpassId, onClose }: { outpassId: string; onClose: () => void }) {
+/** QR tokens live 60 s on the server; refresh a little before that. */
+const QR_TTL_SECONDS = 60;
+const QR_REFRESH_MS = 50_000;
+
+/** Turns an "HH:MM" time input into the next such moment (IST) as ISO 8601 with offset. */
+function etaToIso(hhmm: string): string {
+  const today = toIstIso(`${todayIstDate()}T${hhmm}`);
+  const d = new Date(today);
+  if (d.getTime() > Date.now()) return today;
+  return new Date(d.getTime() + 24 * 60 * 60 * 1000).toISOString();
+}
+
+function defaultEtaIso(): string {
+  return new Date(Date.now() + 15 * 60 * 1000).toISOString();
+}
+
+function LiveQrModal({ outpassId, onClose }: { outpassId: number; onClose: () => void }) {
   const [secondsLeft, setSecondsLeft] = useState(60);
   const [fetchedAt, setFetchedAt] = useState<number>(() => Date.now());
   const qrQuery = useQuery({
@@ -50,7 +66,7 @@ function LiveQrModal({ outpassId, onClose }: { outpassId: string; onClose: () =>
       setFetchedAt(Date.now());
       return data;
     },
-    refetchInterval: (q) => qrRefreshDelayMs(q.state.data?.ttl_seconds),
+    refetchInterval: QR_REFRESH_MS,
   });
 
   useEffect(() => {
@@ -62,16 +78,13 @@ function LiveQrModal({ outpassId, onClose }: { outpassId: string; onClose: () =>
   }, [qrQuery]);
 
   useEffect(() => {
-    const ttl = qrQuery.data?.ttl_seconds && qrQuery.data.ttl_seconds > 0
-      ? qrQuery.data.ttl_seconds
-      : 60;
     // Time from the moment we fetched (immune to wrong phone clocks).
-    const expiresAt = fetchedAt + ttl * 1000;
+    const expiresAt = fetchedAt + QR_TTL_SECONDS * 1000;
     const timer = window.setInterval(() => {
       setSecondsLeft(Math.max(0, Math.round((expiresAt - Date.now()) / 1000)));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [fetchedAt, qrQuery.data?.ttl_seconds]);
+  }, [fetchedAt]);
 
   return (
     <div
@@ -100,7 +113,7 @@ function LiveQrModal({ outpassId, onClose }: { outpassId: string; onClose: () =>
             </div>
             <p className="flex items-center justify-center gap-1.5 text-sm font-semibold text-teal-hover">
               <Clock className="h-4 w-4" />
-              Auto-refreshes at 75% · {secondsLeft}s valid
+              Auto-refreshes every 50s · {secondsLeft}s valid
             </p>
             <p className="mt-1.5 text-xs font-medium text-plum">{en.outpass.brightnessTip}</p>
             <p className="mt-1 text-xs text-warm-muted">
@@ -118,10 +131,11 @@ function LiveQrModal({ outpassId, onClose }: { outpassId: string; onClose: () =>
 
 export function OutpassPage() {
   const qc = useQueryClient();
+  const { user } = useAuth();
   const [page, setPage] = useState(1);
-  const [qrId, setQrId] = useState<string | null>(null);
-  const [cancelId, setCancelId] = useState<string | null>(null);
-  const [etaMap, setEtaMap] = useState<Record<string, string>>({});
+  const [qrId, setQrId] = useState<number | null>(null);
+  const [cancelId, setCancelId] = useState<number | null>(null);
+  const [etaMap, setEtaMap] = useState<Record<number, string>>({});
 
   const {
     register,
@@ -137,9 +151,10 @@ export function OutpassPage() {
 
   const settingsQuery = useQuery({
     queryKey: ["settings"],
-    queryFn: () => api.get<HostelSetting>("/settings", undefined, true),
+    queryFn: () => api.get<Settings>("/settings", undefined, true),
   });
-  const curfewTime = settingsQuery.data?.curfew_time;
+  const curfewTime = settingsQuery.data?.hostels.find((h) => h.hostel_id === user?.hostel_id)
+    ?.curfew_time;
 
   const listQuery = useQuery({
     queryKey: ["outpasses", "mine", page],
@@ -150,27 +165,29 @@ export function OutpassPage() {
   const createMutation = useMutation({
     mutationFn: (v: FormValues) => {
       if (v.type === "LOCAL" && curfewTime) {
-        const err = validateLocalOutpassAgainstCurfew(v.start_time, v.end_time, curfewTime);
+        const err = validateLocalOutpassAgainstCurfew(v.start_at, v.end_at, curfewTime);
         if (err) {
           toast.error(err);
           throw new Error(err);
         }
       }
       return api.post<Outpass>("/outpasses", {
-        ...v,
-        start_time: toIstIso(v.start_time),
-        end_time: toIstIso(v.end_time),
+        type: v.type,
+        start_at: toIstIso(v.start_at),
+        end_at: toIstIso(v.end_at),
+        destination: v.destination,
+        reason: v.reason,
       });
     },
     onSuccess: () => {
       toast.success("Outpass request submitted.");
-      reset({ type: "LOCAL", destination: "", reason: "", start_time: "", end_time: "" });
+      reset({ type: "LOCAL", destination: "", reason: "", start_at: "", end_at: "" });
       void qc.invalidateQueries({ queryKey: ["outpasses"] });
     },
   });
 
   const cancelMutation = useMutation({
-    mutationFn: (id: string) => api.post(`/outpasses/${id}/cancel`),
+    mutationFn: (id: number) => api.post(`/outpasses/${id}/cancel`),
     onSuccess: () => {
       toast.success("Outpass cancelled.");
       setCancelId(null);
@@ -179,7 +196,7 @@ export function OutpassPage() {
   });
 
   const onMyWayMutation = useMutation({
-    mutationFn: (p: { id: string; eta: string }) =>
+    mutationFn: (p: { id: number; eta: string }) =>
       api.post(`/outpasses/${p.id}/on-my-way`, { eta: p.eta }),
     onSuccess: () => {
       toast.success("Your warden has received your ETA.");
@@ -200,7 +217,7 @@ export function OutpassPage() {
           <CardDescription>
             {selectedType === "HOME"
               ? "Your warden will confirm with your guardian before approving."
-              : "Same-day outing — must return before hostel curfew (default 20:00)."}
+              : `Same-day outing — must return before hostel curfew (${curfewTime ?? "20:00"}).`}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -226,13 +243,13 @@ export function OutpassPage() {
             </div>
             <div>
               <Label htmlFor="op-start">Departure</Label>
-              <Input id="op-start" type="datetime-local" {...register("start_time")} />
-              <FieldError message={errors.start_time?.message} />
+              <Input id="op-start" type="datetime-local" {...register("start_at")} />
+              <FieldError message={errors.start_at?.message} />
             </div>
             <div>
               <Label htmlFor="op-end">Expected return</Label>
-              <Input id="op-end" type="datetime-local" {...register("end_time")} />
-              <FieldError message={errors.end_time?.message} />
+              <Input id="op-end" type="datetime-local" {...register("end_at")} />
+              <FieldError message={errors.end_at?.message} />
             </div>
             <div className="sm:col-span-2">
               <Label htmlFor="op-reason">Reason</Label>
@@ -270,13 +287,13 @@ export function OutpassPage() {
                     </div>
                     <p className="font-bold">{op.destination}</p>
                     <p className="text-xs text-warm-muted">
-                      {formatIstDateTime(op.start_time)} → {formatIstDateTime(op.end_time)}
+                      {formatIstDateTime(op.start_at)} → {formatIstDateTime(op.end_at)}
                     </p>
                     {op.decision_note && (
                       <p className="text-xs text-warm-muted">Warden note: {op.decision_note}</p>
                     )}
                     {op.eta && (
-                      <p className="text-xs font-semibold text-teal-hover">ETA shared: {op.eta}</p>
+                      <p className="text-xs font-semibold text-teal-hover">ETA shared: {formatIstDateTime(op.eta)}</p>
                     )}
                   </div>
 
@@ -298,7 +315,9 @@ export function OutpassPage() {
                 {(op.status === "OUT" || op.status === "LATE") && (
                   <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-warm-border pt-3">
                     <Input
-                      placeholder="ETA (e.g. 19:45, 15 mins)"
+                      type="time"
+                      aria-label="Expected arrival time"
+                      title="Expected arrival time (leave empty for 15 mins from now)"
                       className="max-w-xs"
                       value={etaMap[op.id] || ""}
                       onChange={(e) => setEtaMap((p) => ({ ...p, [op.id]: e.target.value }))}
@@ -309,7 +328,7 @@ export function OutpassPage() {
                       onClick={() =>
                         onMyWayMutation.mutate({
                           id: op.id,
-                          eta: etaMap[op.id]?.trim() || "15 mins",
+                          eta: etaMap[op.id] ? etaToIso(etaMap[op.id]) : defaultEtaIso(),
                         })
                       }
                     >
