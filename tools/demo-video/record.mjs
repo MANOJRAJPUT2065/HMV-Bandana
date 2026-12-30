@@ -3,6 +3,7 @@
 // Captures frames with the CDP screencast into out/frames/ (no ffmpeg needed); encode.mjs turns them into a WebM.
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { APP, PASSWORD, launch } from "./common.mjs";
+import { closeTts, speakable, synth } from "./tts.mjs";
 
 const API = process.env.API_URL || "http://localhost:8002/api/v1";
 const OUT = new URL("./out/", import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1");
@@ -54,12 +55,33 @@ cdp.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
 });
 await cdp.send("Page.startScreencast", { format: "jpeg", quality: 82, maxWidth: SIZE.width, maxHeight: SIZE.height });
 const wait = (ms) => page.waitForTimeout(ms);
-async function cap(title, text, ms = 0, card = false) {
+const VOICE = `${OUT}voice/`;
+rmSync(VOICE, { recursive: true, force: true });
+mkdirSync(VOICE, { recursive: true });
+const voices = [];
+let speechEnd = 0;
+let lastTitle = "";
+// Shows a caption and speaks it. The next caption waits until this one has been spoken.
+async function cap(title, text, ms = 0, card = false, say = null) {
   log(`${title}: ${text.replace(/<[^>]+>/g, "")}`);
+  // Speak the title and the first sentence; the full detail stays on screen as text.
+  const first = text.split(/<br\s*\/?>|(?<=[.!?])\s+(?=[A-Z])/)[0];
+  const spoken = say ?? speakable((title && title !== lastTitle ? `${title}. ` : "") + first);
+  lastTitle = title;
+  const name = `${String(voices.length).padStart(3, "0")}.wav`;
+  const dur = await synth(spoken, VOICE + name);
+  const left = speechEnd - Date.now();
+  if (left > 0) await wait(left);
   await page.evaluate((v) => { sessionStorage.setItem("__cap", JSON.stringify(v)); window.__drawCap?.(); },
     { title, text, card }).catch(() => {});
-  if (ms) await wait(ms);
+  voices.push({ t: Date.now() / 1000, name, dur });
+  speechEnd = Date.now() + dur + 400;
+  if (ms) await wait(card ? Math.max(ms, dur + 400) : dur + 400);
 }
+const DEST = "Home, Ludhiana";
+// The card/row of the outpass this demo created, holding the given button.
+const ourOutpass = (button) => page.locator("div, li")
+  .filter({ hasText: DEST }).filter({ has: page.getByRole("button", { name: button }) }).last();
 async function noCap() { await page.evaluate(() => { sessionStorage.removeItem("__cap"); window.__drawCap?.(); }).catch(() => {}); }
 async function go(path, ms = 2500) {
   await page.goto(`${APP}${path}`);
@@ -77,7 +99,7 @@ async function tryDo(label, fn) {
 async function loginAs(email, who) {
   await page.evaluate(() => { const c = sessionStorage.getItem("__cap"); localStorage.clear(); if (c) sessionStorage.setItem("__cap", c); }).catch(() => {});
   await go("/login", 800);
-  await cap("Sign in", `Logging in as <b>${who}</b> (${email})`);
+  await cap("Sign in", `Logging in as <b>${who}</b> (${email})`, 0, false, `Now, logging in as ${who}.`);
   await page.getByLabel("Email or Roll Number").pressSequentially(email, { delay: 35 });
   await page.getByLabel("Password", { exact: true }).pressSequentially(PASSWORD, { delay: 35 });
   await wait(500);
@@ -112,7 +134,7 @@ await go("/student/outpass", 1500);
 await cap("Outpass", "Going home for the weekend: she applies for a HOME outpass. LOCAL outpasses must end before the 8 PM curfew.", 2500);
 await tryDo("outpass form", async () => {
   await page.locator("#op-type").selectOption("HOME");
-  await page.locator("#op-dest").pressSequentially("Home, Ludhiana", { delay: 40 });
+  await page.locator("#op-dest").pressSequentially(DEST, { delay: 40 });
   await page.locator("#op-start").fill(istLocal(3));
   await page.locator("#op-end").fill(istLocal(60 * 26));
   await page.locator("#op-reason").pressSequentially("Weekend visit to family", { delay: 30 });
@@ -173,8 +195,8 @@ await cap("Warden · Dashboard", "Acknowledging records who and when. Students o
 await go("/warden/outpasses", 1500);
 await cap("Outpass approvals", "A HOME outpass needs the guardian's OK first: the warden calls the guardian, marks it, and a (mock) SMS is logged.", 3500);
 await tryDo("guardian confirm", async () => {
-  await page.getByRole("button", { name: /Guardian Confirmed/i }).first().click(); await wait(2500);
-  await page.getByRole("button", { name: /^Approve$/i }).first().click(); await wait(2500);
+  await ourOutpass(/Guardian Confirmed/i).getByRole("button", { name: /Guardian Confirmed/i }).click(); await wait(2500);
+  await ourOutpass(/^Approve$/i).getByRole("button", { name: /^Approve$/i }).click(); await wait(2500);
 });
 await cap("Outpass approvals", "Approved. Aanya gets a notification and a live QR code for the gate.", 4000);
 
@@ -190,7 +212,7 @@ await cap("Complaints", "Assign maintenance staff, set priority, track status. W
 await loginAs("student01@hmv.test", "Aanya again");
 await go("/student/outpass", 1500);
 await cap("Gate QR", "Her approved outpass shows a signed QR code. It is valid for 60 seconds and refreshes on screen.", 2000);
-await tryDo("live qr", async () => { await page.getByRole("button", { name: /Live QR/i }).first().click(); await wait(5500); });
+await tryDo("live qr", async () => { await ourOutpass(/Live QR/i).getByRole("button", { name: /Live QR/i }).click(); await wait(5500); });
 await tryDo("close qr", async () => { await page.getByRole("button", { name: "Close QR code" }).click(); });
 
 // ---------------------------------------------------------------- 5. guard
@@ -198,7 +220,9 @@ let qrToken = null;
 await tryDo("fetch token", async () => {
   const tok = await apiLogin("student01@hmv.test");
   const list = await (await fetch(`${API}/outpasses?mine=true&status=APPROVED`, { headers: { Authorization: `Bearer ${tok}` } })).json();
-  const qr = await (await fetch(`${API}/outpasses/${list.items[0].id}/qr`, { headers: { Authorization: `Bearer ${tok}` } })).json();
+  const ours = list.items.find((o) => o.destination === DEST);
+  if (!ours) throw new Error("demo outpass is not APPROVED");
+  const qr = await (await fetch(`${API}/outpasses/${ours.id}/qr`, { headers: { Authorization: `Bearer ${tok}` } })).json();
   qrToken = qr.token;
 });
 await loginAs("guard.kirti@hmv.test", "the Kirti gate guard");
@@ -207,9 +231,13 @@ await tryDo("guard scan", async () => {
   await page.locator("#qr-token").fill(qrToken);
   await wait(800);
   await page.getByRole("button", { name: /Verify OUT/i }).click();
-  await wait(3500);
+  await page.getByRole("status").first().waitFor();
+  log(`  scan result: ${(await page.getByRole("status").first().innerText()).replace(/\s+/g, " ")}`);
+  await wait(3000);
 });
 await cap("Gate scan", "ALLOWED — exit recorded. The same token can't be used twice; wrong hostel, expired or unapproved passes are DENIED. Every scan is logged.", 5500);
+await scroll(500, 2, 700);
+await cap("Gate status", "Below the scanner the guard sees, live: who is late, who is out right now, and who is approved to leave today.", 4000);
 await go("/guard/logs", 1500);
 await cap("Gate log", "Every scan and every refused visitor, with time and guard.", 4000);
 await go("/guard/visitors", 1500);
@@ -244,10 +272,11 @@ await cap("Users", "Create wardens, guards, staff and students; role changes are
 // ---------------------------------------------------------------- 8. outro
 await cap("That's HMV Hostel Hub", "Backend: FastAPI + PostgreSQL · Frontend: React PWA<br>Run it: <code>docker compose up</code> in backend/, then <code>npm run dev</code> in frontend/<br>Demo password for every account: Demo@1234", 7000, true);
 
-await wait(500);
+await wait(Math.max(500, speechEnd - Date.now()));
 await cdp.send("Page.stopScreencast").catch(() => {});
 const end = Date.now() / 1000;
 await ctx.close();
 await browser.close();
-writeFileSync(`${FRAMES}frames.json`, JSON.stringify({ end, frames }));
+closeTts();
+writeFileSync(`${FRAMES}frames.json`, JSON.stringify({ end, frames, voices }));
 log(`Captured ${frames.length} frames over ${(end - frames[0].t).toFixed(0)} s → run: node encode.mjs`);

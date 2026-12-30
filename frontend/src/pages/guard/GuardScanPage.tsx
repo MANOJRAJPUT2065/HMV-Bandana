@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Html5Qrcode } from "html5-qrcode";
 import { Camera, CameraOff, CheckCircle2, ShieldX } from "lucide-react";
 import { api } from "@/lib/api";
@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/form-controls";
+import { GATE_BOARD_KEY, GuardGateBoard, ScanOutpassDetails } from "./GuardGateBoard";
 
 /** Human text for the denial codes POST /gate/scan returns in `reason`. */
 const DENIAL_REASONS: Record<string, string> = {
@@ -36,14 +37,16 @@ export function GuardScanPage() {
   const lastScanRef = useRef<{ token: string; at: number } | null>(null);
   const resetTimerRef = useRef<number | null>(null);
 
+  const qc = useQueryClient();
   const scanMutation = useMutation({
     mutationFn: (token: string) =>
       api.post<GateScanResult>("/gate/scan", { token: token.trim(), direction }),
     onSuccess: (res) => {
       setLastResult(res);
       setManualToken("");
+      void qc.invalidateQueries({ queryKey: GATE_BOARD_KEY });
       if (resetTimerRef.current) window.clearTimeout(resetTimerRef.current);
-      resetTimerRef.current = window.setTimeout(() => setLastResult(null), 4000);
+      resetTimerRef.current = window.setTimeout(() => setLastResult(null), 10000);
     },
   });
 
@@ -205,12 +208,17 @@ export function GuardScanPage() {
                 </p>
               )}
               {lastResult.outpass_id !== null && (
-                <p className="mt-1 text-xs text-warm-muted">Outpass #{lastResult.outpass_id}</p>
+                <>
+                  <p className="mt-1 text-xs text-warm-muted">Outpass #{lastResult.outpass_id}</p>
+                  <ScanOutpassDetails outpassId={lastResult.outpass_id} />
+                </>
               )}
             </div>
           </div>
         </Card>
       )}
+
+      <GuardGateBoard />
     </div>
   );
 }

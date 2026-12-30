@@ -6,7 +6,7 @@ export const PASSWORD = "Demo@1234"; // seed demo password (made-up accounts)
 export async function launch(opts = {}) {
   // Use the Edge that ships with Windows (or Chrome) instead of downloading a browser.
   const channel = process.env.BROWSER_CHANNEL || "msedge";
-  return chromium.launch({ channel, headless: opts.headless ?? true, slowMo: opts.slowMo ?? 0 });
+  return chromium.launch({ channel, headless: opts.headless ?? true, slowMo: opts.slowMo ?? 0, args: ["--autoplay-policy=no-user-gesture-required"] });
 }
 
 export async function login(page, email) {
