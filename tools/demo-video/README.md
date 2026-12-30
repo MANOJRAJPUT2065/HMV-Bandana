@@ -9,6 +9,7 @@ real app in the installed Microsoft Edge, so there's no browser or ffmpeg downlo
 4. `npm run video`: records the walkthrough frames (CDP screencast) into `out/frames/` and the voiceover into
    `out/voice/`. The voice is the Microsoft Zira voice that comes with Windows (`tts.ps1`, System.Speech).
 5. `node encode.mjs`: mixes the frames and voice clips into `out/hmv-hostel-hub-walkthrough.webm` with the browser's
-   MediaRecorder. This runs in real time.
+   MediaRecorder (this runs in real time), then `fix-seek.mjs` adds the duration and a seek index so every
+   player can open the file and jump to any point.
 
 Set `APP_URL`, `API_URL`, `BROWSER_CHANNEL=chrome`, `TTS_VOICE` or `TTS_RATE` to change the defaults.

@@ -1,6 +1,7 @@
 // Turns out/frames/ + out/voice/ (from record.mjs) into out/hmv-hostel-hub-walkthrough.webm using the
 // browser's own MediaRecorder, so no ffmpeg is needed. Runs in real time (~same length as the video).
 import { readFileSync, writeFileSync, appendFileSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { launch } from "./common.mjs";
 
 const OUT = new URL("./out/", import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1");
@@ -72,4 +73,6 @@ if (tail > 0) await new Promise((r) => setTimeout(r, tail));
 await page.evaluate(() => window.rec.stop());
 await finished;
 await browser.close();
+// MediaRecorder leaves out the duration and seek index; add them so players can open the file and jump around.
+execFileSync(process.execPath, [new URL("./fix-seek.mjs", import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1"), dest], { stdio: "inherit" });
 console.log(`Saved ${dest} (${(statSync(dest).size / 1e6).toFixed(1)} MB, ≈${((end - base) / 60).toFixed(1)} min)`);
