@@ -3,7 +3,15 @@ import { parsedEnv } from "@/config/env";
 import { getAccessToken, refreshAccessToken } from "./api";
 import type { WsAlertMessage } from "./types";
 
-const WS_BASE = (parsedEnv.env?.wsUrl || "ws://localhost:8000/ws/alerts").replace(/\/$/, "");
+function resolveWsBase(): string {
+  const raw = (parsedEnv.env?.wsUrl || "ws://localhost:8000/ws/alerts").replace(/\/$/, "");
+  if (raw.startsWith("/") && typeof window !== "undefined") {
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${proto}//${window.location.host}${raw}`;
+  }
+  return raw;
+}
+const WS_BASE = resolveWsBase();
 const BACKOFF_MS = [1000, 2000, 5000, 10000, 30000];
 
 export function useAlertsSocket(

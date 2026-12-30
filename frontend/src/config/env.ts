@@ -3,12 +3,15 @@ import { z } from "zod";
 const envSchema = z.object({
   VITE_API_BASE_URL: z
     .string()
-    .url("VITE_API_BASE_URL must be a valid URL (e.g. http://localhost:8000/api/v1)"),
+    .refine(
+      (v) => v.startsWith("/") || /^https?:\/\//.test(v),
+      "VITE_API_BASE_URL must be an http(s) URL or a relative path (e.g. /api/v1)",
+    ),
   VITE_WS_URL: z
     .string()
     .refine(
-      (v) => v.startsWith("ws://") || v.startsWith("wss://"),
-      "VITE_WS_URL must start with ws:// or wss://",
+      (v) => v.startsWith("/") || v.startsWith("ws://") || v.startsWith("wss://"),
+      "VITE_WS_URL must start with ws://, wss://, or /",
     ),
   VITE_USE_MOCKS: z.enum(["true", "false"]).default("false"),
 });

@@ -41,5 +41,18 @@ export default defineConfig({
   server: {
     port: 5173,
     host: true,
+    proxy: {
+      "/api": {
+        target: process.env.VITE_PROXY_TARGET || "http://127.0.0.1:8002",
+        changeOrigin: true,
+      },
+      "/ws": {
+        target: (process.env.VITE_PROXY_TARGET || "http://127.0.0.1:8002").replace(
+          /^http/,
+          "ws",
+        ),
+        ws: true,
+      },
+    },
   },
 });

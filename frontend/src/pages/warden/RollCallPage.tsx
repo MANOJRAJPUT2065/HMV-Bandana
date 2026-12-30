@@ -17,6 +17,7 @@ export function RollCallPage() {
   const [date, setDate] = useState(todayIstDate());
   const [floor, setFloor] = useState("");
   const [marks, setMarks] = useState<Record<number, AttendanceStatus>>({});
+  const [dirty, setDirty] = useState(false);
 
   const hostelsQuery = useQuery({
     queryKey: ["hostels"],
@@ -43,7 +44,28 @@ export function RollCallPage() {
       else if (row.status) map[row.student.id] = row.status;
     }
     setMarks(map);
+    setDirty(false);
   }, [query.data]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
+
+  const markAllPresent = () => {
+    if (!query.data) return;
+    const next: Record<number, AttendanceStatus> = { ...marks };
+    for (const row of query.data) {
+      if (!row.has_active_outpass) next[row.student.id] = "PRESENT";
+    }
+    setMarks(next);
+    setDirty(true);
+  };
 
   const unmarked = (query.data || []).filter((r) => !marks[r.student.id]).length;
 
@@ -61,6 +83,7 @@ export function RollCallPage() {
         `Night roll call saved: ${res.saved} marked, ${res.on_leave} on leave` +
           (res.absent_alerts ? `, ${res.absent_alerts} absence alert(s) sent.` : "."),
       );
+      setDirty(false);
       void qc.invalidateQueries({ queryKey: ["attendance"] });
     },
   });
@@ -87,6 +110,13 @@ export function RollCallPage() {
               max={todayIstDate()}
               onChange={(e) => setDate(e.target.value)}
             />
+            <Button
+              variant="outline"
+              disabled={!query.data?.length}
+              onClick={markAllPresent}
+            >
+              Mark all present
+            </Button>
             <Button
               loading={save.isPending}
               disabled={Object.keys(marks).length === 0}
@@ -136,7 +166,10 @@ export function RollCallPage() {
                         variant={
                           current === st ? (st === "PRESENT" ? "teal" : "danger") : "outline"
                         }
-                        onClick={() => setMarks((p) => ({ ...p, [row.student.id]: st }))}
+                        onClick={() => {
+                          setMarks((p) => ({ ...p, [row.student.id]: st }));
+                          setDirty(true);
+                        }}
                       >
                         {st}
                       </Button>
