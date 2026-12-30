@@ -1,12 +1,14 @@
 import { toast } from "sonner";
-import type { ApiErrorBody } from "./types";
+import { parsedEnv } from "@/config/env";
+import { formatRateLimitMessage, httpStatusMessage } from "@/lib/errors";
+import type { ApiErrorBody } from "@/lib/types";
 
-const BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api/v1"
-).replace(/\/$/, "");
-
-const ACCESS_KEY = "hmv_access_token";
+const BASE_URL = (parsedEnv.env?.apiBaseUrl || "http://localhost:8000/api/v1").replace(/\/$/, "");
 const REFRESH_KEY = "hmv_refresh_token";
+const REQUEST_TIMEOUT_MS = 15_000;
+
+/** Access token lives in memory ONLY (never written to localStorage). */
+let inMemoryAccessToken: string | null = null;
 
 export class ApiError extends Error {
   code: string;
@@ -28,21 +30,35 @@ export class ApiError extends Error {
 }
 
 export function getAccessToken(): string | null {
-  return localStorage.getItem(ACCESS_KEY);
+  return inMemoryAccessToken;
 }
 
 export function getRefreshToken(): string | null {
-  return localStorage.getItem(REFRESH_KEY);
+  try {
+    return localStorage.getItem(REFRESH_KEY);
+  } catch {
+    return null;
+  }
 }
 
-export function setTokens(access: string, refresh: string) {
-  localStorage.setItem(ACCESS_KEY, access);
-  localStorage.setItem(REFRESH_KEY, refresh);
+export function setTokens(access: string, refresh?: string) {
+  inMemoryAccessToken = access;
+  if (refresh) {
+    try {
+      localStorage.setItem(REFRESH_KEY, refresh);
+    } catch {
+      // Storage unavailable (private mode)
+    }
+  }
 }
 
 export function clearTokens() {
-  localStorage.removeItem(ACCESS_KEY);
-  localStorage.removeItem(REFRESH_KEY);
+  inMemoryAccessToken = null;
+  try {
+    localStorage.removeItem(REFRESH_KEY);
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 let onForceLogout: (() => void) | null = null;
@@ -52,16 +68,20 @@ export function registerLogoutHandler(fn: () => void) {
 
 let refreshPromise: Promise<string | null> | null = null;
 
-async function refreshAccessToken(): Promise<string | null> {
+/** Single-flight refresh: concurrent 401s share ONE POST /auth/refresh call. */
+export async function refreshAccessToken(): Promise<string | null> {
   const refreshToken = getRefreshToken();
   if (!refreshToken) return null;
   if (!refreshPromise) {
     refreshPromise = (async () => {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
       try {
         const res = await fetch(`${BASE_URL}/auth/refresh`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ refresh_token: refreshToken }),
+          signal: controller.signal,
         });
         if (!res.ok) return null;
         const data = (await res.json()) as {
@@ -73,6 +93,7 @@ async function refreshAccessToken(): Promise<string | null> {
       } catch {
         return null;
       } finally {
+        window.clearTimeout(timer);
         refreshPromise = null;
       }
     })();
@@ -106,10 +127,23 @@ function buildUrl(
 }
 
 async function parseError(res: Response): Promise<ApiError> {
+  if (res.status === 429) {
+    const retryAfter = res.headers.get("Retry-After");
+    let serverMsg: string | undefined;
+    try {
+      const json = (await res.json()) as Partial<ApiErrorBody>;
+      serverMsg = json.error?.message;
+    } catch {
+      // Ignore parse failure
+    }
+    return new ApiError(
+      429,
+      "RATE_LIMITED",
+      retryAfter ? formatRateLimitMessage(retryAfter) : serverMsg || formatRateLimitMessage(),
+    );
+  }
   try {
-    const json = (await res.json()) as Partial<ApiErrorBody> & {
-      detail?: string;
-    };
+    const json = (await res.json()) as Partial<ApiErrorBody> & { detail?: string };
     if (json.error?.message) {
       return new ApiError(
         res.status,
@@ -122,15 +156,9 @@ async function parseError(res: Response): Promise<ApiError> {
       return new ApiError(res.status, "REQUEST_FAILED", json.detail);
     }
   } catch {
-    // Non-JSON error body
+    // Non-JSON response
   }
-  return new ApiError(
-    res.status,
-    "HTTP_ERROR",
-    res.status >= 500
-      ? "Server error. Please try again in a moment."
-      : "Request could not be completed.",
-  );
+  return new ApiError(res.status, "HTTP_ERROR", httpStatusMessage(res.status));
 }
 
 export async function apiRequest<T>(
@@ -147,36 +175,46 @@ export async function apiRequest<T>(
   } = opts;
 
   const exec = async (tokenOverride?: string | null): Promise<Response> => {
-    const headers: Record<string, string> = { Accept: "application/json" };
-    if (body !== undefined && !isFormData) {
-      headers["Content-Type"] = "application/json";
-    }
-    const token = tokenOverride ?? (auth ? getAccessToken() : null);
-    if (auth && token) headers.Authorization = `Bearer ${token}`;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const headers: Record<string, string> = { Accept: "application/json" };
+      if (body !== undefined && !isFormData) {
+        headers["Content-Type"] = "application/json";
+      }
+      const token = tokenOverride ?? (auth ? getAccessToken() : null);
+      if (auth && token) headers.Authorization = `Bearer ${token}`;
 
-    return fetch(buildUrl(path, query), {
-      method,
-      headers,
-      body:
-        body === undefined
-          ? undefined
-          : isFormData
-            ? (body as FormData)
-            : JSON.stringify(body),
-    });
+      return await fetch(buildUrl(path, query), {
+        method,
+        headers,
+        body:
+          body === undefined
+            ? undefined
+            : isFormData
+              ? (body as FormData)
+              : JSON.stringify(body),
+        signal: controller.signal,
+      });
+    } finally {
+      window.clearTimeout(timer);
+    }
   };
 
   let res: Response;
   try {
     res = await exec();
-  } catch {
-    const err = new ApiError(
+  } catch (err) {
+    const timedOut = (err as { name?: string })?.name === "AbortError";
+    const apiErr = new ApiError(
       0,
-      "NETWORK_ERROR",
-      "Cannot reach the server. Check your connection and try again.",
+      timedOut ? "TIMEOUT" : "NETWORK_ERROR",
+      timedOut
+        ? "Can't reach server (request timed out). Please retry."
+        : "Can't reach server. Check your connection and retry.",
     );
-    if (!silent) toast.error(err.message);
-    throw err;
+    if (!silent) toast.error(apiErr.message);
+    throw apiErr;
   }
 
   if (res.status === 401 && auth && !path.startsWith("/auth/")) {
@@ -186,16 +224,16 @@ export async function apiRequest<T>(
     } else {
       clearTokens();
       onForceLogout?.();
-      const err = new ApiError(401, "SESSION_EXPIRED", "Please sign in again.");
-      if (!silent) toast.error(err.message);
-      throw err;
+      const apiErr = new ApiError(401, "SESSION_EXPIRED", "Please sign in again.");
+      if (!silent) toast.error(apiErr.message);
+      throw apiErr;
     }
   }
 
   if (!res.ok) {
-    const err = await parseError(res);
-    if (!silent) toast.error(err.message);
-    throw err;
+    const apiErr = await parseError(res);
+    if (!silent) toast.error(apiErr.message);
+    throw apiErr;
   }
 
   if (res.status === 204) return undefined as T;

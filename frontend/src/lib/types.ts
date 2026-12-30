@@ -173,6 +173,7 @@ export interface Outpass {
 export interface OutpassQr {
   token: string;
   expires_at: string;
+  ttl_seconds?: number;
 }
 
 export interface GateScanResult {

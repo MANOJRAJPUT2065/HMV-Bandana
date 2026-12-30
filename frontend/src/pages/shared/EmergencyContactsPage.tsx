@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Phone } from "lucide-react";
 import { api } from "@/lib/api";
+import { readOfflineCache, writeOfflineCache } from "@/lib/offlineCache";
 import type { EmergencyContact, ListResponse } from "@/lib/types";
 import { EmptyState, ErrorState, LoadingState, PageHeader } from "@/components/StateViews";
 import { Badge } from "@/components/ui/badge";
@@ -10,10 +11,20 @@ export function EmergencyContactsPage() {
   const query = useQuery({
     queryKey: ["emergency-contacts"],
     queryFn: async () => {
-      const res = await api.get<EmergencyContact[] | ListResponse<EmergencyContact>>(
-        "/emergency-contacts",
-      );
-      return Array.isArray(res) ? res : res.items || [];
+      try {
+        const res = await api.get<EmergencyContact[] | ListResponse<EmergencyContact>>(
+          "/emergency-contacts",
+          undefined,
+          true,
+        );
+        const list = Array.isArray(res) ? res : res.items || [];
+        writeOfflineCache("emergency_contacts", list);
+        return list;
+      } catch (err) {
+        const cached = readOfflineCache<EmergencyContact[]>("emergency_contacts");
+        if (cached && cached.length > 0) return cached;
+        throw err;
+      }
     },
   });
 

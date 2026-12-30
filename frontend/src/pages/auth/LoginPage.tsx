@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ShieldCheck } from "lucide-react";
+import { Eye, EyeOff, ShieldCheck } from "lucide-react";
+import { en } from "@/i18n/en";
 import { defaultRouteFor, useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,6 +20,7 @@ type FormValues = z.infer<typeof schema>;
 const DEMO_ACCOUNTS = [
   { label: "Student (Kirti)", email: "student01@hmv.test" },
   { label: "Warden (Kirti)", email: "warden.kirti@hmv.test" },
+  { label: "Warden (Pragati)", email: "warden.pragati@hmv.test" },
   { label: "Chief Warden", email: "chief@hmv.test" },
   { label: "Guard (Kirti)", email: "guard.kirti@hmv.test" },
   { label: "Gym Staff", email: "gym@hmv.test" },
@@ -33,7 +35,11 @@ const DEMO_ACCOUNTS = [
 export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [submitting, setSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+
+  const from = (location.state as { from?: string } | null)?.from;
 
   const {
     register,
@@ -46,7 +52,10 @@ export function LoginPage() {
     setSubmitting(true);
     try {
       const user = await login(values.username, values.password);
-      navigate(defaultRouteFor(user), { replace: true });
+      navigate(
+        user.must_change_password ? "/change-password" : from || defaultRouteFor(user),
+        { replace: true },
+      );
     } catch {
       // Error toast shown by api client
     } finally {
@@ -61,18 +70,13 @@ export function LoginPage() {
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-plum text-white shadow-sm">
             <ShieldCheck className="h-6 w-6" aria-hidden="true" />
           </div>
-          <h1 className="text-2xl font-extrabold text-plum">HMV Hostel Hub</h1>
-          <p className="mt-1 text-sm text-warm-muted">
-            Hans Raj Mahila Maha Vidyalaya, Jalandhar
-          </p>
-          <p className="mt-1 text-xs font-medium text-teal-hover">
-            Kirti · Pragati · Ojasvi Girls&apos; Hostels
-          </p>
+          <h1 className="text-2xl font-extrabold text-plum">{en.app.title}</h1>
+          <p className="mt-1 text-sm text-warm-muted">{en.app.subtitle}</p>
         </div>
 
         <Card>
           <CardHeader>
-            <CardTitle>Sign in</CardTitle>
+            <CardTitle>{en.auth.signIn}</CardTitle>
             <CardDescription>
               Use your college email or roll number and password.
             </CardDescription>
@@ -80,7 +84,7 @@ export function LoginPage() {
           <CardContent>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
               <div>
-                <Label htmlFor="username">Email or Roll Number</Label>
+                <Label htmlFor="username">{en.auth.emailOrRoll}</Label>
                 <Input
                   id="username"
                   autoComplete="username"
@@ -91,52 +95,63 @@ export function LoginPage() {
               </div>
 
               <div>
-                <Label htmlFor="password">Password</Label>
-                <Input
-                  id="password"
-                  type="password"
-                  autoComplete="current-password"
-                  placeholder="••••••••"
-                  {...register("password")}
-                />
+                <Label htmlFor="password">{en.auth.password}</Label>
+                <div className="relative">
+                  <Input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    className="pr-12"
+                    placeholder="••••••••"
+                    {...register("password")}
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPassword ? en.auth.hidePassword : en.auth.showPassword}
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="tap-target absolute right-0 top-0 flex items-center justify-center text-warm-muted hover:text-plum"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
                 <FieldError message={errors.password?.message} />
               </div>
 
               <Button type="submit" className="w-full" size="lg" loading={submitting}>
-                Sign in
+                {en.auth.signIn}
               </Button>
             </form>
           </CardContent>
         </Card>
 
-        <Card className="mt-4">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Demo Accounts (password: Demo@1234)</CardTitle>
-            <CardDescription className="text-xs">
-              Tap any role to fill credentials (made-up student project data).
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-1.5">
-            {DEMO_ACCOUNTS.map((acc) => (
-              <button
-                key={acc.email}
-                type="button"
-                onClick={() => {
-                  setValue("username", acc.email, { shouldValidate: true });
-                  setValue("password", "Demo@1234", { shouldValidate: true });
-                }}
-                className="min-h-[34px] rounded-full border border-plum-border bg-plum-soft px-3 text-xs font-semibold text-plum hover:bg-plum-border/50"
-              >
-                {acc.label}
-              </button>
-            ))}
-          </CardContent>
-        </Card>
+        {import.meta.env.DEV && (
+          <Card className="mt-4">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">Demo Accounts (dev only · Demo@1234)</CardTitle>
+              <CardDescription className="text-xs">
+                Tap any role to fill credentials.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-wrap gap-1.5">
+              {DEMO_ACCOUNTS.map((acc) => (
+                <button
+                  key={acc.email}
+                  type="button"
+                  onClick={() => {
+                    setValue("username", acc.email, { shouldValidate: true });
+                    setValue("password", "Demo@1234", { shouldValidate: true });
+                  }}
+                  className="min-h-[36px] rounded-full border border-plum-border bg-plum-soft px-3 text-xs font-semibold text-plum hover:bg-plum-border/50"
+                >
+                  {acc.label}
+                </button>
+              ))}
+            </CardContent>
+          </Card>
+        )}
       </div>
 
-      <footer className="mt-8 text-center text-xs text-warm-muted">
-        Student project · not an official HMV system
-      </footer>
+      <footer className="mt-8 text-center text-xs text-warm-muted">{en.app.footer}</footer>
     </div>
   );
 }

@@ -12,10 +12,15 @@ import {
   api,
   clearTokens,
   getAccessToken,
+  getRefreshToken,
+  refreshAccessToken,
   registerLogoutHandler,
   setTokens,
 } from "./api";
 import type { AuthResponse, Role, User } from "./types";
+
+const LOGOUT_CHANNEL = "hmv_auth_channel";
+const LOGOUT_STORAGE_KEY = "hmv_logout_signal";
 
 interface AuthContextValue {
   user: User | null;
@@ -59,22 +64,76 @@ export function roleLabel(role: Role): string {
   }
 }
 
+function broadcastLogout() {
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      const ch = new BroadcastChannel(LOGOUT_CHANNEL);
+      ch.postMessage({ type: "LOGOUT" });
+      ch.close();
+    }
+  } catch {
+    // Fallback to storage event
+  }
+  try {
+    localStorage.setItem(LOGOUT_STORAGE_KEY, String(Date.now()));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState<boolean>(() => Boolean(getAccessToken()));
+  const [loading, setLoading] = useState<boolean>(() => Boolean(getRefreshToken() || getAccessToken()));
   const qc = useQueryClient();
 
-  const forceLogout = useCallback(() => {
+  const clearLocal = useCallback(() => {
     clearTokens();
     setUser(null);
     qc.clear();
   }, [qc]);
 
+  const forceLogout = useCallback(() => {
+    clearLocal();
+    broadcastLogout();
+  }, [clearLocal]);
+
   useEffect(() => {
     registerLogoutHandler(forceLogout);
   }, [forceLogout]);
 
+  // Cross-tab logout listener (BroadcastChannel + storage event fallback).
+  useEffect(() => {
+    let ch: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== "undefined") {
+        ch = new BroadcastChannel(LOGOUT_CHANNEL);
+        ch.onmessage = (e) => {
+          if (e.data?.type === "LOGOUT") clearLocal();
+        };
+      }
+    } catch {
+      ch = null;
+    }
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === LOGOUT_STORAGE_KEY) clearLocal();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      ch?.close();
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [clearLocal]);
+
   const refreshUser = useCallback(async () => {
+    // On page reload, access token is not in localStorage; obtain a fresh one from refresh token.
+    if (!getAccessToken() && getRefreshToken()) {
+      const fresh = await refreshAccessToken();
+      if (!fresh) {
+        clearLocal();
+        setLoading(false);
+        return null;
+      }
+    }
     if (!getAccessToken()) {
       setUser(null);
       setLoading(false);
@@ -85,19 +144,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(me);
       return me;
     } catch {
-      forceLogout();
+      clearLocal();
       return null;
     } finally {
       setLoading(false);
     }
-  }, [forceLogout]);
+  }, [clearLocal]);
 
   useEffect(() => {
-    if (getAccessToken()) {
-      void refreshUser();
-    } else {
-      setLoading(false);
-    }
+    void refreshUser();
   }, [refreshUser]);
 
   const login = useCallback(async (username: string, password: string) => {

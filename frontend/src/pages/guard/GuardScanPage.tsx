@@ -17,6 +17,8 @@ export function GuardScanPage() {
   const [lastResult, setLastResult] = useState<GateScanResult | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  const lastScanRef = useRef<{ token: string; at: number } | null>(null);
+  const resetTimerRef = useRef<number | null>(null);
 
   const scanMutation = useMutation({
     mutationFn: (token: string) =>
@@ -24,8 +26,20 @@ export function GuardScanPage() {
     onSuccess: (res) => {
       setLastResult(res);
       setManualToken("");
+      if (resetTimerRef.current) window.clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = window.setTimeout(() => setLastResult(null), 4000);
     },
   });
+
+  const handleDecoded = (token: string) => {
+    const clean = token.trim();
+    const now = Date.now();
+    if (lastScanRef.current && lastScanRef.current.token === clean && now - lastScanRef.current.at < 3000) {
+      return;
+    }
+    lastScanRef.current = { token: clean, at: now };
+    scanMutation.mutate(clean);
+  };
 
   const stopCamera = async () => {
     try {
@@ -41,6 +55,7 @@ export function GuardScanPage() {
 
   useEffect(() => {
     return () => {
+      if (resetTimerRef.current) window.clearTimeout(resetTimerRef.current);
       void stopCamera();
     };
   }, []);
@@ -56,7 +71,7 @@ export function GuardScanPage() {
         { fps: 10, qrbox: { width: 240, height: 240 } },
         (decodedText) => {
           void stopCamera();
-          scanMutation.mutate(decodedText);
+          handleDecoded(decodedText);
         },
         () => {
           // Ignore frame decode misses
@@ -72,7 +87,7 @@ export function GuardScanPage() {
     <div className="max-w-2xl space-y-5">
       <PageHeader
         title="Gate QR Scanner"
-        subtitle="Scan student outpass QR for EXIT (OUT) or RETURN (IN)."
+        subtitle="Scan student outpass QR for EXIT (OUT) or RETURN (IN). Camera requires HTTPS or localhost."
       />
 
       <div className="flex gap-2">

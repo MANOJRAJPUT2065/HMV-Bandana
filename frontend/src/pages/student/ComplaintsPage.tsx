@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import type { Complaint, ComplaintCategory, ListResponse } from "@/lib/types";
 import { formatDateTime, formatEnum } from "@/lib/utils";
+import { compressPhotoIfNeeded, validatePhoto } from "@/lib/image";
 import { Pagination } from "@/components/Pagination";
 import { EmptyState, ErrorState, LoadingState, PageHeader } from "@/components/StateViews";
 import { Badge, statusVariant } from "@/components/ui/badge";
@@ -90,24 +91,21 @@ export function ComplaintsPage() {
     },
   });
 
-  const handleFile = (file?: File | null) => {
+  const handleFile = async (file?: File | null) => {
     if (!file) {
       setPhoto(null);
       setPhotoError(null);
       return;
     }
-    if (!["image/jpeg", "image/png"].includes(file.type)) {
-      setPhotoError("Only JPG or PNG photos are allowed.");
-      setPhoto(null);
-      return;
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      setPhotoError("Photo must be 2 MB or smaller.");
+    const processed = await compressPhotoIfNeeded(file);
+    const err = validatePhoto(processed);
+    if (err) {
+      setPhotoError(err);
       setPhoto(null);
       return;
     }
     setPhotoError(null);
-    setPhoto(file);
+    setPhoto(processed);
   };
 
   return (

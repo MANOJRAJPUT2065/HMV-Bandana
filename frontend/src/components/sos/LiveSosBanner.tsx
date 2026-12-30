@@ -3,9 +3,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShieldAlert, Volume2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { en } from "@/i18n/en";
 import { useAuth } from "@/lib/auth";
 import type { ListResponse, SosAlert, WsAlertMessage } from "@/lib/types";
-import { formatDateTime, playAlertTone } from "@/lib/utils";
+import { formatIstDateTime } from "@/lib/time";
+import { playAlertTone } from "@/lib/utils";
 import { useAlertsSocket } from "@/lib/ws";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -15,6 +17,10 @@ export function LiveSosBanner() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [soundEnabled, setSoundEnabled] = useState(
+    () => sessionStorage.getItem("hmv_sound_enabled") === "1",
+  );
+
   const canSeeSos =
     user?.role === "WARDEN" ||
     user?.role === "CHIEF_WARDEN" ||
@@ -23,7 +29,13 @@ export function LiveSosBanner() {
   const onSocketMessage = useCallback(
     (msg: WsAlertMessage) => {
       if (msg.type === "SOS_NEW") {
-        playAlertTone();
+        if (soundEnabled) playAlertTone();
+        if (navigator.vibrate) navigator.vibrate([250, 100, 250]);
+        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+          new Notification("HMV Hostel Hub — SOS Alert", {
+            body: "A student triggered an SOS alert. Open the app immediately.",
+          });
+        }
         toast.error("NEW SOS ALERT! Please respond immediately.");
       } else if (msg.type === "OUTPASS_LATE") {
         toast.warning("Outpass marked LATE — please check student status.");
@@ -32,7 +44,7 @@ export function LiveSosBanner() {
       void qc.invalidateQueries({ queryKey: ["sos-list"] });
       void qc.invalidateQueries({ queryKey: ["outpasses"] });
     },
-    [qc],
+    [qc, soundEnabled],
   );
 
   const { connected } = useAlertsSocket(Boolean(canSeeSos), onSocketMessage);
@@ -61,7 +73,30 @@ export function LiveSosBanner() {
 
   if (!canSeeSos) return null;
   const openAlerts = sosQuery.data?.items || [];
-  if (openAlerts.length === 0) return null;
+
+  const enableSound = () => {
+    setSoundEnabled(true);
+    sessionStorage.setItem("hmv_sound_enabled", "1");
+    playAlertTone();
+    if (typeof Notification !== "undefined" && Notification.permission === "default") {
+      void Notification.requestPermission();
+    }
+    toast.success("Alert sound enabled for this session.");
+  };
+
+  if (openAlerts.length === 0) {
+    return (
+      <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
+        {!connected && <Badge variant="warning">{en.app.livePaused}</Badge>}
+        {!soundEnabled && (
+          <Button size="sm" variant="outline" onClick={enableSound}>
+            <Volume2 className="h-4 w-4" />
+            {en.app.enableSound}
+          </Button>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -72,17 +107,14 @@ export function LiveSosBanner() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 font-bold text-red-900">
           <ShieldAlert className="h-5 w-5 animate-pulse" />
-          <span>{openAlerts.length} Active SOS Alert{openAlerts.length > 1 ? "s" : ""}</span>
-          {!connected && <Badge variant="warning">Polling 10s</Badge>}
+          <span>
+            {openAlerts.length} Active SOS Alert{openAlerts.length > 1 ? "s" : ""}
+          </span>
+          {!connected && <Badge variant="warning">{en.app.livePaused}</Badge>}
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => playAlertTone()}
-          aria-label="Test alert sound"
-        >
+        <Button size="sm" variant="outline" onClick={enableSound}>
           <Volume2 className="h-4 w-4" />
-          Sound
+          {soundEnabled ? "Test sound" : en.app.enableSound}
         </Button>
       </div>
       {openAlerts.map((alert) => (
@@ -98,7 +130,7 @@ export function LiveSosBanner() {
               {alert.escalated && <Badge variant="danger">ESCALATED</Badge>}
             </div>
             <p className="text-xs text-warm-muted">
-              {formatDateTime(alert.created_at)}
+              {formatIstDateTime(alert.created_at)}
               {alert.note ? ` · ${alert.note}` : ""}
             </p>
           </div>

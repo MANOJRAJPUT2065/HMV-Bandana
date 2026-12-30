@@ -8,7 +8,15 @@ import { Clock, Navigation, QrCode, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import type { ListResponse, Outpass, OutpassQr } from "@/lib/types";
-import { formatDateTime, formatEnum } from "@/lib/utils";
+import { formatEnum } from "@/lib/utils";
+import { en } from "@/i18n/en";
+import {
+  formatIstDateTime,
+  qrRefreshDelayMs,
+  toIstIso,
+  validateLocalOutpassAgainstCurfew,
+} from "@/lib/time";
+import type { HostelSetting } from "@/lib/types";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Pagination } from "@/components/Pagination";
 import { EmptyState, ErrorState, LoadingState, PageHeader } from "@/components/StateViews";
@@ -34,21 +42,36 @@ type FormValues = z.infer<typeof schema>;
 
 function LiveQrModal({ outpassId, onClose }: { outpassId: string; onClose: () => void }) {
   const [secondsLeft, setSecondsLeft] = useState(60);
+  const [fetchedAt, setFetchedAt] = useState<number>(() => Date.now());
   const qrQuery = useQuery({
     queryKey: ["outpass-qr", outpassId],
-    queryFn: () => api.get<OutpassQr>(`/outpasses/${outpassId}/qr`),
-    refetchInterval: 50000,
+    queryFn: async () => {
+      const data = await api.get<OutpassQr>(`/outpasses/${outpassId}/qr`);
+      setFetchedAt(Date.now());
+      return data;
+    },
+    refetchInterval: (q) => qrRefreshDelayMs(q.state.data?.ttl_seconds),
   });
 
   useEffect(() => {
-    const expires = qrQuery.data?.expires_at
-      ? new Date(qrQuery.data.expires_at).getTime()
-      : Date.now() + 60000;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void qrQuery.refetch();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [qrQuery]);
+
+  useEffect(() => {
+    const ttl = qrQuery.data?.ttl_seconds && qrQuery.data.ttl_seconds > 0
+      ? qrQuery.data.ttl_seconds
+      : 60;
+    // Time from the moment we fetched (immune to wrong phone clocks).
+    const expiresAt = fetchedAt + ttl * 1000;
     const timer = window.setInterval(() => {
-      setSecondsLeft(Math.max(0, Math.round((expires - Date.now()) / 1000)));
+      setSecondsLeft(Math.max(0, Math.round((expiresAt - Date.now()) / 1000)));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [qrQuery.data?.expires_at]);
+  }, [fetchedAt, qrQuery.data?.ttl_seconds]);
 
   return (
     <div
@@ -73,14 +96,15 @@ function LiveQrModal({ outpassId, onClose }: { outpassId: string; onClose: () =>
         {qrQuery.data && (
           <>
             <div className="mx-auto my-3 inline-flex rounded-2xl border border-warm-border bg-white p-4">
-              <QRCodeSVG value={qrQuery.data.token} size={200} />
+              <QRCodeSVG value={qrQuery.data.token} size={220} />
             </div>
             <p className="flex items-center justify-center gap-1.5 text-sm font-semibold text-teal-hover">
               <Clock className="h-4 w-4" />
-              Refreshes automatically · {secondsLeft}s valid
+              Auto-refreshes at 75% · {secondsLeft}s valid
             </p>
-            <p className="mt-2 text-xs text-warm-muted">
-              Show this live code to the hostel gate guard. Screenshots expire in 60 seconds.
+            <p className="mt-1.5 text-xs font-medium text-plum">{en.outpass.brightnessTip}</p>
+            <p className="mt-1 text-xs text-warm-muted">
+              Show this live code to the hostel gate guard. Screenshots expire quickly.
             </p>
             <Button variant="outline" className="mt-4 w-full" onClick={() => qrQuery.refetch()}>
               Refresh now
@@ -111,6 +135,12 @@ export function OutpassPage() {
   });
   const selectedType = watch("type");
 
+  const settingsQuery = useQuery({
+    queryKey: ["settings"],
+    queryFn: () => api.get<HostelSetting>("/settings", undefined, true),
+  });
+  const curfewTime = settingsQuery.data?.curfew_time;
+
   const listQuery = useQuery({
     queryKey: ["outpasses", "mine", page],
     queryFn: () =>
@@ -118,12 +148,20 @@ export function OutpassPage() {
   });
 
   const createMutation = useMutation({
-    mutationFn: (v: FormValues) =>
-      api.post<Outpass>("/outpasses", {
+    mutationFn: (v: FormValues) => {
+      if (v.type === "LOCAL" && curfewTime) {
+        const err = validateLocalOutpassAgainstCurfew(v.start_time, v.end_time, curfewTime);
+        if (err) {
+          toast.error(err);
+          throw new Error(err);
+        }
+      }
+      return api.post<Outpass>("/outpasses", {
         ...v,
-        start_time: new Date(v.start_time).toISOString(),
-        end_time: new Date(v.end_time).toISOString(),
-      }),
+        start_time: toIstIso(v.start_time),
+        end_time: toIstIso(v.end_time),
+      });
+    },
     onSuccess: () => {
       toast.success("Outpass request submitted.");
       reset({ type: "LOCAL", destination: "", reason: "", start_time: "", end_time: "" });
@@ -232,7 +270,7 @@ export function OutpassPage() {
                     </div>
                     <p className="font-bold">{op.destination}</p>
                     <p className="text-xs text-warm-muted">
-                      {formatDateTime(op.start_time)} → {formatDateTime(op.end_time)}
+                      {formatIstDateTime(op.start_time)} → {formatIstDateTime(op.end_time)}
                     </p>
                     {op.decision_note && (
                       <p className="text-xs text-warm-muted">Warden note: {op.decision_note}</p>

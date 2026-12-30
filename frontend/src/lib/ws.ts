@@ -1,38 +1,57 @@
-import { useEffect, useState } from "react";
-import { getAccessToken } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { parsedEnv } from "@/config/env";
+import { getAccessToken, refreshAccessToken } from "./api";
 import type { WsAlertMessage } from "./types";
 
-const WS_BASE = (
-  import.meta.env.VITE_WS_URL || "ws://localhost:8000/ws/alerts"
-).replace(/\/$/, "");
+const WS_BASE = (parsedEnv.env?.wsUrl || "ws://localhost:8000/ws/alerts").replace(/\/$/, "");
+const BACKOFF_MS = [1000, 2000, 5000, 10000, 30000];
 
 export function useAlertsSocket(
   enabled: boolean,
   onMessage: (msg: WsAlertMessage) => void,
 ): { connected: boolean } {
   const [connected, setConnected] = useState(false);
+  const seenRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!enabled) {
       setConnected(false);
       return;
     }
-    const token = getAccessToken();
-    if (!token) return;
 
     let closed = false;
+    let attempt = 0;
     let socket: WebSocket | null = null;
     let retryTimer: number | undefined;
 
-    const connect = () => {
+    const connect = async () => {
       if (closed) return;
+      let token = getAccessToken();
+      if (!token) token = await refreshAccessToken();
+      if (!token || closed) return;
+
       try {
         socket = new WebSocket(`${WS_BASE}?token=${encodeURIComponent(token)}`);
-        socket.onopen = () => setConnected(true);
+        socket.onopen = () => {
+          attempt = 0;
+          setConnected(true);
+        };
         socket.onmessage = (event) => {
           try {
             const parsed = JSON.parse(event.data) as WsAlertMessage;
-            if (parsed?.type) onMessage(parsed);
+            if (!parsed?.type) return;
+            const id = String(parsed.data?.id ?? "");
+            const status = String(parsed.data?.status ?? "");
+            const key = `${parsed.type}:${id}:${status}`;
+            if (id && seenRef.current.has(key)) return;
+            if (id) {
+              seenRef.current.add(key);
+              if (seenRef.current.size > 200) {
+                const first = seenRef.current.values().next().value;
+                if (first) seenRef.current.delete(first);
+              }
+            }
+            onMessage(parsed);
           } catch {
             // Ignore malformed socket frames
           }
@@ -40,7 +59,9 @@ export function useAlertsSocket(
         socket.onclose = () => {
           setConnected(false);
           if (!closed) {
-            retryTimer = window.setTimeout(connect, 5000);
+            const delay = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)];
+            attempt += 1;
+            retryTimer = window.setTimeout(() => void connect(), delay);
           }
         };
         socket.onerror = () => {
@@ -49,11 +70,15 @@ export function useAlertsSocket(
         };
       } catch {
         setConnected(false);
-        if (!closed) retryTimer = window.setTimeout(connect, 5000);
+        if (!closed) {
+          const delay = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)];
+          attempt += 1;
+          retryTimer = window.setTimeout(() => void connect(), delay);
+        }
       }
     };
 
-    connect();
+    void connect();
     return () => {
       closed = true;
       if (retryTimer) window.clearTimeout(retryTimer);
