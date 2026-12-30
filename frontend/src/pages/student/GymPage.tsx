@@ -79,6 +79,7 @@ export function GymPage() {
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {slotsQuery.data.map((slot) => {
             const full = slot.available <= 0;
+            const started = new Date(slot.start_at).getTime() <= Date.now();
             return (
               <Card key={slot.id} className="flex flex-col justify-between p-4">
                 <div>
@@ -87,7 +88,7 @@ export function GymPage() {
                       <Dumbbell className="h-4 w-4" />
                       {istTime(slot.start_at)} – {istTime(slot.end_at)}
                     </span>
-                    <Badge variant={full ? "danger" : "teal"}>
+                    <Badge variant={full || started ? "danger" : "teal"}>
                       {slot.booked}/{slot.capacity}
                     </Badge>
                   </div>
@@ -108,11 +109,11 @@ export function GymPage() {
                   ) : (
                     <Button
                       className="w-full"
-                      disabled={full}
+                      disabled={full || started}
                       loading={book.isPending}
                       onClick={() => book.mutate(slot.id)}
                     >
-                      {full ? "Slot Full" : "Book Slot"}
+                      {started ? "Started" : full ? "Slot Full" : "Book Slot"}
                     </Button>
                   )}
                 </div>
